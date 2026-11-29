@@ -4,8 +4,10 @@ Distag QCS / University of Essex KTP - Candidate Assessment
 """
 
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
+
 SRC_DEFAULT = Path(__file__).resolve().parent.parent / "data" / "Distag KTP Candidate Assessment_EssexUni Final.xlsx"
 
 TIER1_LABELS = {

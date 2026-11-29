@@ -7,7 +7,9 @@ Step 3: Task 3 - Additional Commercial Insights & Risk Diagnostics
 
 import json
 from pathlib import Path
+
 import pandas as pd
+
 from data_prep import load_and_clean
 
 

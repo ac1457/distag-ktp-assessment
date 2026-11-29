@@ -5,6 +5,7 @@ Builds all charts and renders templates/dashboard.html -> outputs/Distag_Sales_D
 """
 
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
