@@ -1,0 +1,205 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[top=0.68in,bottom=0.68in,left=0.72in,right=0.72in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{navy}{HTML}{1B365D}
+\definecolor{slate}{HTML}{4A5568}
+\definecolor{rulegray}{HTML}{CBD5E0}
+
+\titleformat{\section}{\large\bfseries\color{navy}}{}{0em}{}[\vspace{2pt}{\color{rulegray}\titlerule}]
+\titlespacing*{\section}{0pt}{10pt}{5pt}
+\titleformat{\subsection}{\normalsize\bfseries\color{navy}}{}{0em}{}
+\titlespacing*{\subsection}{0pt}{7pt}{3pt}
+
+\setlist[itemize]{leftmargin=1.3em, itemsep=2pt, topsep=3pt, parsep=0pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\footnotesize\color{slate}Distag QCS / University of Essex KTP Technical Assessment}
+\rhead{\footnotesize\color{slate}Aadhira Chavan \textbar{} 3 December 2026}
+\cfoot{\footnotesize\color{slate}Page \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{rulegray}\leaders\hrule height \headrulewidth\hfill}}
+
+\begin{document}
+
+% --- COMPACT ACADEMIC HEADER ---
+{\LARGE\bfseries\color{navy} Distag QCS Sales Analytics, Zero-Leakage Forecasting \& Commercial Diagnostics}\\[4pt]
+{\small\color{slate}\textbf{Candidate:} Aadhira Chavan \quad\textbar\quad \textbf{Role:} Machine Learning Software Engineer (KTP Associate) \quad\textbar\quad \textbf{Date:} 3 December 2026}\\
+{\small\color{slate}\textbf{Repository:} \texttt{distag-ktp-assessment} (CI-verified: Ruff clean, 8/8 behavioural Pytest checks passing, euro-reconciled)}
+\vspace{4pt}
+{\color{navy}\hrule height 1.2pt}
+\vspace{6pt}
+
+% --- EXECUTIVE SUMMARY ---
+\section*{Executive Summary}
+I built an end-to-end, reproducible Python analytics and forecasting pipeline (\texttt{main.py}) over 196,917 Distag QCS ERP lines (Q1 2024--Q1 2026, \texteuro 30.33M reconciled net sales) alongside a self-contained, data-driven HTML dashboard. For March 2026 forecasting across all 18 Business Unit $\times$ Tier-1 series, a zero-leakage \textbf{Panel Ridge Regression} on log daily rates ($\alpha=0.1$) achieved \textbf{16.19\% aggregate WAPE} (\texteuro 36,401.51 MAE; \texteuro 3.56M predicted vs.\ \texteuro 4.05M actual), cutting error by 4.53 percentage points versus Drift-Adjusted Naive (20.72\% WAPE) and 4.79 pp versus Seasonal Naive (20.98\% WAPE). Commercially, headline Q1 2026 growth (+17.6\% YoY) masks a severe high-value churn deficit at \textbf{Ipswich} (-\texteuro 220.2k net customer revenue delta despite 83.4\% logo retention). \textbf{Recommendation:} Deploy Panel Ridge as the Phase 1 KTP monthly forecasting baseline---with post-prediction calibration to remove its -11.95\% aggregate undershoot before driving operational decisions---and launch an immediate key-account retention play at Ipswich alongside SKU-level return audits in PowerDrive, Trailer Parts, and Belts.
+
+% --- TASK 1 ---
+\section*{1. Task 1: ERP Data Audit \& YoY Sales Aggregations}
+\textbf{Headline Findings:} The ERP extract contains \textbf{196,917 rows} across 1,406 unique customers, 18 sales managers, and 6 Tier-1 divisions, with \textbf{0 null cells} after whitespace-normalised ingestion. Accounting hygiene flagged \textbf{2,190 credit notes} (-\texteuro 282,142.03; 0.92\% credit rate), \textbf{673 zero-value lines}, and \textbf{6,732 exact duplicate rows} (\texteuro 1,051,225.25). All flagged rows are retained rather than dropped because identical ERP line items frequently represent valid split dispatches; a sensitivity check dropping all 6,732 exact duplicates (\texteuro 29.28M total) shifts YoY growth by at most 0.5 pp (+6.9\% in 2025, +17.3\% in 2026), confirming all conclusions hold under either treatment. Reported figures rest on the retained dataset so aggregated totals reconcile to raw inputs to the euro (\texteuro 30,327,632.95), enforced automatically by \texttt{main.py} and verified in \texttt{tests/test\_pipeline.py}.
+
+\textbf{Ingestion Controls (\texttt{src/data\_prep.py}):} Raw headers (containing irregular spacing and newlines such as \texttt{Customer: \textbackslash nRegion}) are normalised and validated by name against \texttt{CONFIG.column\_map} to eliminate positional mislabelling. Text fields are stripped without casting \texttt{NaN} to \texttt{"nan"}, \texttt{Tullow(DEF)} is standardised to \texttt{Tullow}, and non-rep accounts (\texttt{Inter}, \texttt{Office}) are isolated via \texttt{manager\_type}.
+
+\begin{table}[h!]
+\centering
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+\textbf{Segment (Q1)} & \textbf{2024 (\texteuro)} & \textbf{2025 (\texteuro)} & \textbf{2026 (\texteuro)} & \textbf{YoY 25/24} & \textbf{YoY 26/25 (\texteuro)} & \textbf{YoY 26/25} & \textbf{2026 Share} \\
+\midrule
+\textbf{Group Total} & \textbf{9,148,438.08} & \textbf{9,735,036.32} & \textbf{11,444,158.55} & \textbf{+6.4\%} & \textbf{+1,709,122.23} & \textbf{+17.6\%} & \textbf{100.0\%} \\
+\midrule
+Tullow & 4,628,701.28 & 4,883,273.86 & 6,032,129.77 & +5.5\% & +1,148,855.91 & +23.5\% & 52.7\% \\
+Ipswich & 2,724,632.76 & 2,990,901.58 & 2,962,590.98 & +9.8\% & -28,310.60 & -0.9\% & 25.9\% \\
+Dungannon & 1,795,104.04 & 1,860,860.88 & 2,449,437.80 & +3.7\% & +588,576.92 & +31.6\% & 21.4\% \\
+\midrule
+1.T - Trailer Parts & 3,777,616.89 & 3,950,698.28 & 4,736,162.94 & +4.6\% & +785,464.66 & +19.9\% & 41.4\% \\
+2.H - Hydraulics & 1,781,390.02 & 1,890,539.05 & 2,375,893.57 & +6.1\% & +485,354.52 & +25.7\% & 20.8\% \\
+6.O - OEM Components & 1,612,939.83 & 1,646,517.18 & 2,011,109.01 & +2.1\% & +364,591.83 & +22.1\% & 17.6\% \\
+3.B - Belts & 817,611.23 & 833,060.67 & 807,658.33 & +1.9\% & -25,402.34 & -3.0\% & 7.1\% \\
+4.P - PowerDrive & 579,214.28 & 733,992.99 & 768,368.11 & +26.7\% & +34,375.12 & +4.7\% & 6.7\% \\
+5.A - Agri-Parts & 579,665.83 & 680,228.15 & 744,966.59 & +17.3\% & +64,738.44 & +9.5\% & 6.5\% \\
+\bottomrule
+\end{tabular}}
+\caption{Reconciled Q1 2024--2026 sales performance by Business Unit and Product Tier-1 (\texttt{outputs/tables/task1\_*.csv}).}
+\end{table}
+
+\textbf{Regional Split:} Growth was anchored in \textbf{Ireland} (\texteuro 4.54M, +19.5\%, 39.7\% share) and \textbf{N.\ Ireland} (\texteuro 3.84M, +30.7\%, 33.5\% share), while \textbf{UK Mainland} contracted -1.0\% (\texteuro 2.84M, 24.8\% share), mirroring Ipswich's stagnation. \textbf{Rest of World} grew +71.8\% off a small base (\texteuro 223.0k, 1.9\% share).
+
+% --- TASK 2 ---
+\section*{2. Task 2: Zero-Leakage March 2026 Sales Forecast}
+\textbf{Headline Result:} Across all 18 Business Unit $\times$ Tier-1 series (actual March 2026 total: \texteuro 4,046,856.81), \textbf{Panel Ridge Regression} on $\log(1+\text{daily\_rate})$ achieved \textbf{16.19\% aggregate WAPE} and \textbf{\texteuro 36,401.51 MAE}, outperforming Drift-Adjusted Naive (20.72\% WAPE) by 4.53 percentage points and Seasonal Naive (20.98\% WAPE) by 4.79 percentage points.
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}lrrrrrr@{}}
+\toprule
+\textbf{Model} & \textbf{MAE (\texteuro)} & \textbf{Overall WAPE} & \textbf{Pred.\ Total (\texteuro)} & \textbf{Dungannon} & \textbf{Ipswich} & \textbf{Tullow} \\
+\midrule
+Seasonal Naive (Mar 2025) & 47,174.00 & 20.98\% & 3,405,142.16 & 30.22\% & 12.89\% & 21.33\% \\
+Drift-Adjusted Naive & 46,592.67 & 20.72\% & 4,046,336.24 & 24.19\% & 18.57\% & 20.40\% \\
+\textbf{Panel Ridge (Log Daily Rate)} & \textbf{36,401.51} & \textbf{16.19\%} & \textbf{3,563,162.78} & \textbf{21.34\%} & \textbf{7.42\%} & \textbf{18.60\%} \\
+\bottomrule
+\end{tabularx}
+\caption{March 2026 hold-out evaluation across all 18 BU $\times$ Tier-1 series (\texttt{outputs/tables/task2\_metrics.json}).}
+\end{table}
+
+\textbf{Zero-Leakage Design \& Key Assumptions (\texttt{src/task2\_forecast.py}):}
+\begin{itemize}
+    \item \textbf{Strict Hold-Out Boundary:} Training uses only data $\le$ 2026-02-28 (driven by \texttt{CONFIG.forecast\_year/month}). Zero leakage is proven behaviourally by \texttt{test\_forecast\_zero\_leakage\_and\_finite\_predictions}, which multiplies March 2026 actuals by $10\times$ and asserts every model's predictions remain unchanged.
+    \item \textbf{Ex-Ante Trading Days:} Training normalises monthly revenue into daily rates using observed ERP trading days. For March 2026, predictions scale by \textbf{22 ex-ante calendar weekdays (Mon--Fri)} via \texttt{np.busday\_count} rather than peeking at the hold-out month's observed ERP days.
+    \item \textbf{Why Panel Ridge Wins:} With only 8 historical Q1 months per series, unregularised per-series models overfit. Seasonal Naive is the honest baseline because it preserves March seasonality without extrapolating noise; Drift-Adjusted Naive scales March 2025 by Jan--Feb YoY ratios, which hits the aggregate total (\texteuro 4.05M) by accident through offsetting series errors---driving WAPE to \textbf{44.64\%} in Belts and \textbf{39.75\%} in PowerDrive. Pooling all 18 series into a single $L_2$-regularised Ridge model ($\alpha=0.1$) on $\log(1+\text{daily\_rate})$ with fixed effects (\texttt{series\_id}, \texttt{business\_unit}, \texttt{tier1}, \texttt{month}) and linear trend (\texttt{year\_t}) stabilises PowerDrive to \textbf{8.83\%} and Ipswich to \textbf{7.42\%} WAPE. At the aggregate level, Ridge undershoots actual March 2026 revenue by \texteuro 483.7k (-11.95\%), reflecting log-space back-transformation bias (Jensen's inequality) and $L_2$ shrinkage against Q1 2026's sharp acceleration.
+    \item \textbf{Metric Choice:} I evaluate via aggregate $\text{WAPE} = \sum |y_i - \hat{y}_i| / \sum y_i \times 100\%$ so errors are weighted by euro materiality and remain finite on low-volume series. All predictions are finite-guarded with fallback logic before scoring.
+\end{itemize}
+
+% --- TASK 3 ---
+\section*{3. Task 3: Commercial Risk Diagnostics \& Actionable Recommendations}
+\begin{itemize}
+    \item \textbf{Pareto Concentration Risk:} In Q1 2026, \textbf{113 of 1,143 active customers (9.9\%)} generated $\ge 80\%$ of total revenue (strict boundary: \texttt{(cum\_share < 80).sum() + 1}, verified in \texttt{src/task3\_insights.py}); the Top 10 alone represent \textbf{36.22\%} and Top 20 represent \textbf{48.66\%}. \textit{Action:} Institute monthly executive health checks and automated order-gap alerts for the top 113 accounts.
+    \item \textbf{The Ipswich Churn Paradox:} Despite posting the highest logo retention (\textbf{83.4\%}) and adding 152 new accounts, Ipswich lost \textbf{\texteuro 369,588.39} from 81 churned accounts (avg.\ \texteuro 4,563/account) while new accounts added only \textbf{\texteuro 149,343.34} (avg.\ \texteuro 983/account), creating a \textbf{-\texteuro 220,245.05 net customer revenue deficit}. By contrast, Dungannon (+\texteuro 110.6k) and Tullow (+\texteuro 59.4k) grew net customer revenue. \textit{Action:} Shift Ipswich sales incentives from new-logo volume to a targeted win-back play on the highest-value churned 2025 accounts.
+    \item \textbf{Credit-Note \& Return Leakage:} Across all years, \textbf{4.P - PowerDrive} has the highest proportional credit rate (\textbf{1.42\%}, \texteuro 29,993.03 across 325 lines), \textbf{1.T - Trailer Parts} drives the largest absolute leakage (\textbf{\texteuro 139,728.27}, 1.11\%), and \textbf{3.B - Belts} creates the highest administrative load (\textbf{672 credit lines}, 0.93\%). \textit{Action:} Audit SKU-level return reason codes in PowerDrive, Trailer Parts, and Belts to separate pricing errors from fulfilment defects.
+\end{itemize}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}lrrrrrrr@{}}
+\toprule
+\textbf{Business Unit} & \textbf{2025 Cust.} & \textbf{Retained} & \textbf{Retention} & \textbf{Churned} & \textbf{Churned Rev (\texteuro)} & \textbf{New Rev (\texteuro)} & \textbf{Net Delta (\texteuro)} \\
+\midrule
+Ipswich & 488 & 407 & 83.4\% & 81 & 369,588.39 & 149,343.34 & -220,245.05 \\
+Dungannon & 208 & 167 & 80.3\% & 41 & 66,029.09 & 176,643.45 & +110,614.36 \\
+Tullow & 356 & 287 & 80.6\% & 69 & 71,772.04 & 131,149.65 & +59,377.61 \\
+\bottomrule
+\end{tabularx}
+\caption{Q1 2025 $\rightarrow$ Q1 2026 customer retention and revenue churn by Business Unit (\texttt{outputs/tables/task3\_churn\_by\_bu.csv}).}
+\end{table}
+
+% --- LIMITATIONS, ROADMAP & AI DECLARATION ---
+\section*{4. Limitations, Next Steps \& AI Declaration}
+\textbf{Methodological Limitations:} (1) \textit{Single Hold-Out Month \& Q1-Only History:} Training covers Jan--Mar only (preventing full-year seasonality estimation), and model ranking rests on a single hold-out month (March 2026); confidence in the 16.19\% WAPE advantage requires multi-origin rolling backtests, scheduled in the roadmap. (2) \textit{No Exogenous Drivers:} The ERP extract lacks unit prices, promotions, lead times, and order backlogs, so macro or pricing shocks cannot be separated from volume trends. (3) \textit{Ex-Ante Weekday Trade-Off:} Using 22 Mon--Fri weekdays avoids hold-out leakage but does not adjust for regional bank holidays (UK vs.\ ROI). (4) \textit{Single Model Family:} I benchmarked one regularised linear panel family against naive baselines; with 24+ months of history, hierarchical reconciliation (MinT) and gradient-boosted panels should be evaluated via rolling cross-validation.
+
+\textbf{Phase 1 KTP Roadmap:} (1) Replace manual Excel exports with scheduled SQL/ERP ingestion guarded by the existing schema contract and euro-reconciliation gate; (2) expand to 12-month history with UK/ROI holiday calendars, rolling-origin backtests, and a post-prediction calibration step (Duan's smearing estimator or top-down reconciliation) to remove log-scale undershoot bias; (3) deploy a monthly RFM churn-risk score focused on the top 113 Pareto accounts and Ipswich's mid-market tier; (4) extend Phase 2 from point estimates to quantile or prediction-interval forecasts for inventory safety-stock planning.
+
+\textbf{AI Usage Declaration:} Generative AI tools (Gemini) were used as a pair-programming and editorial assistant to scaffold boilerplate code (Jinja2 template structure, \texttt{Makefile}, GitHub Actions CI, and LaTeX formatting) and to review code hygiene. All data cleaning rules, zero-leakage experimental design, Panel Ridge modelling choices, behavioural test assertions, and commercial interpretations were independently specified, verified against pipeline outputs (\texttt{outputs/run\_manifest.json}), and tested locally by the author.
+
+\vspace{4pt}
+% --- APPENDIX ---
+\section*{Appendix: Full Data Audit, Run Manifest \& Reproduction}
+
+\subsection*{A.1 Complete ERP Data Hygiene Audit (\texttt{outputs/tables/data\_quality\_audit.json})}
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}lrlr@{}}
+\toprule
+\textbf{Audit Metric} & \textbf{Value} & \textbf{Audit Metric} & \textbf{Value} \\
+\midrule
+Total Transaction Rows & 196,917 & Exact Duplicate Rows & 6,732 \\
+Null Cells (Post-Validation) & 0 & Exact Duplicate Value & \texteuro 1,051,225.25 \\
+Date Range & 2024-01-02 to 2026-03-31 & Unique Customers & 1,406 \\
+Reconciled Net Sales & \texteuro 30,327,632.95 & Unique Sales Managers & 18 \\
+Credit Note Rows ($<0$) & 2,190 & Product Hierarchy (T1 / T2 / T3) & 6 / 40 / 138 \\
+Credit Note Value & -\texteuro 282,142.03 (0.92\%) & Zero-Value Rows ($=0$) & 673 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection*{A.2 Credit-Note Leakage by Product Tier-1 (\texttt{outputs/tables/task3\_returns\_by\_tier1.csv})}
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}lrrrr@{}}
+\toprule
+\textbf{Product Tier-1 Division} & \textbf{Gross Sales (\texteuro)} & \textbf{Credits (\texteuro)} & \textbf{Credit Rows} & \textbf{Credit Rate} \\
+\midrule
+4.P - PowerDrive & 2,111,568.41 & 29,993.03 & 325 & 1.42\% \\
+1.T - Trailer Parts & 12,604,206.38 & 139,728.27 & 522 & 1.11\% \\
+2.H - Hydraulics & 6,107,384.84 & 59,562.20 & 548 & 0.98\% \\
+3.B - Belts & 2,481,440.64 & 23,110.41 & 672 & 0.93\% \\
+5.A - Agri-Parts & 2,015,558.97 & 10,698.40 & 80 & 0.53\% \\
+6.O - OEM Components & 5,289,615.74 & 19,049.72 & 43 & 0.36\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection*{A.3 Verified Run Manifest Snapshot (\texttt{outputs/run\_manifest.json})}
+\begin{itemize}
+    \item \textbf{Run Timestamp (UTC):} \texttt{2026-11-29T08:05:40.330183+00:00}
+    \item \textbf{Configuration:} \texttt{train\_end\_date=2026-02-28}, \texttt{forecast\_year=2026}, \texttt{forecast\_month=3}, \texttt{ridge\_alpha=0.1}, \texttt{random\_state=42}
+    \item \textbf{Euro Reconciliation Gate:} \texttt{raw\_total\_eur=30327632.95}, \texttt{aggregated\_total\_eur=30327632.95}, \texttt{reconciled=true}
+    \item \textbf{March 2026 Forecast:} \texttt{actual\_total\_eur=4046856.81}, \texttt{trading\_days\_mar26=22} (ex-ante Mon--Fri weekdays)
+\end{itemize}
+
+\subsection*{A.4 Exact Reproduction Commands}
+\begin{verbatim}
+# 1. Create isolated virtual environment & install direct dependencies
+make setup
+
+# 2. Verify code quality (Ruff) and 8 behavioural unit tests (Pytest)
+make lint && make test
+
+# 3. Execute end-to-end pipeline, generate CSVs, run_manifest.json & HTML dashboard
+make run
+\end{verbatim}
+\small\color{slate}\textit{Generated deliverables: \texttt{outputs/Distag\_Sales\_Dashboard.html} (a self-contained interactive Plotly dashboard populated directly from pipeline outputs, covering YoY trends, manager filters, March 2026 forecast errors, Pareto concentration, Ipswich churn, and credit-note leakage), \texttt{outputs/run\_manifest.json}, and \texttt{outputs/tables/*.csv}.}
+
+\end{document}
