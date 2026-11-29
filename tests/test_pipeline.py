@@ -4,12 +4,28 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import pytest
 
 from config import CONFIG
+from dashboard import _fig_html
 from data_prep import by_dimension, load_and_clean, quality_report, yearly_summary
 from task2_forecast import _evaluate, run_march_2026_forecast
 from task3_insights import run_task3_insights
+
+
+def test_fig_html_loads_plotlyjs_once() -> None:
+    """Only the first chart should embed Plotly.js; subsequent charts should reuse it."""
+    fig = go.Figure(go.Bar(x=["A"], y=[1]))
+    first = _fig_html(fig, "first_chart", include_plotlyjs=True)
+    subsequent = _fig_html(fig, "second_chart", include_plotlyjs=False)
+
+    assert "plotly.js" in first
+    assert "plotly.js" not in subsequent
+    assert '"responsive": true' in first
+    assert '"responsive": true' in subsequent
+    assert '"displayModeBar": false' in first
+    assert '"displayModeBar": false' in subsequent
 
 
 @pytest.fixture

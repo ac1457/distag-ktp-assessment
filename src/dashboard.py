@@ -18,9 +18,14 @@ NAVY, BLUE, TEAL, ORANGE, RED, GREEN, SLATE = (
     "#1B365D", "#3B82F6", "#0D9488", "#D95F02", "#DC2626", "#16A34A", "#64748B"
 )
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
+def _fig_to_html(fig, include_js: bool = False) -> str:
+    return fig.to_html(
+        full_html=False,
+        include_plotlyjs=include_js,
+        config={"responsive": True, "displayModeBar": False},
+    )
 
-
-def _fig_html(fig: go.Figure, div_id: str) -> str:
+def _fig_html(fig: go.Figure, div_id: str, include_plotlyjs: bool = False) -> str:
     fig.update_layout(
         font=dict(family="Inter, -apple-system, BlinkMacSystemFont, sans-serif", color="#1E293B"),
         paper_bgcolor="white", plot_bgcolor="white",
@@ -29,7 +34,13 @@ def _fig_html(fig: go.Figure, div_id: str) -> str:
     )
     fig.update_xaxes(showgrid=False, linecolor="#CBD5E1")
     fig.update_yaxes(gridcolor="#F1F5F9", zerolinecolor="#CBD5E1")
-    return pio.to_html(fig, include_plotlyjs=False, full_html=False, div_id=div_id)
+    return pio.to_html(
+        fig,
+        full_html=False,
+        include_plotlyjs=include_plotlyjs,
+        div_id=div_id,
+        config={"responsive": True, "displayModeBar": False},
+    )
 
 
 def _fmt_eur(val: float) -> str:
@@ -240,10 +251,16 @@ def build_dashboard(
             "max_leak_eur": _fmt_k(max_leak["credits_eur"]),
         },
         "charts": {
-            "ov": _fig_html(fig_ov, "c_ov"), "bu": _fig_html(fig_bu, "c_bu"), "reg": _fig_html(fig_reg, "c_reg"),
-            "mgr": _fig_html(fig_mgr, "c_mgr"), "t1": _fig_html(fig_t1, "c_t1"),
-            "fc_bu": _fig_html(fig_fc_bu, "c_fc_bu"), "fc_scat": _fig_html(fig_fc_scat, "c_fc_scat"),
-            "pareto": _fig_html(fig_pareto, "c_par"), "churn": _fig_html(fig_churn, "c_ch"), "ret": _fig_html(fig_ret, "c_ret"),
+            "ov": _fig_html(fig_ov, "c_ov", include_plotlyjs=True),
+            "bu": _fig_html(fig_bu, "c_bu"),
+            "reg": _fig_html(fig_reg, "c_reg"),
+            "mgr": _fig_html(fig_mgr, "c_mgr"),
+            "t1": _fig_html(fig_t1, "c_t1"),
+            "fc_bu": _fig_html(fig_fc_bu, "c_fc_bu"),
+            "fc_scat": _fig_html(fig_fc_scat, "c_fc_scat"),
+            "pareto": _fig_html(fig_pareto, "c_par"),
+            "churn": _fig_html(fig_churn, "c_ch"),
+            "ret": _fig_html(fig_ret, "c_ret"),
         },
         "tables": {"mgr_rows": mgr_rows, "fc_rows": fc_rows},
     }
