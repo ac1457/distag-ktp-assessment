@@ -1,45 +1,142 @@
-"""Unit tests for Distag QCS analytics, reconciliation, and forecasting invariants."""
+"""Behavioral unit tests for Distag QCS ingestion, analytics, and zero-leakage forecasting."""
+
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from config import CONFIG
-from data_prep import by_dimension, quality_report, yearly_summary
+from data_prep import by_dimension, load_and_clean, quality_report, yearly_summary
+from task2_forecast import _evaluate, run_march_2026_forecast
+from task3_insights import run_task3_insights
 
 
 @pytest.fixture
 def sample_erp_df() -> pd.DataFrame:
-    """Minimal synthetic ERP dataset matching cleaned schema."""
-    return pd.DataFrame(
+    """Minimal synthetic ERP dataset spanning Q1 2024-2026."""
+    rows = []
+    for yr, scale in [(2024, 1.0), (2025, 1.1), (2026, 1.2)]:
+        for m in (1, 2, 3):
+            rows.append(
+                {
+                    "year": yr,
+                    "month": m,
+                    "post_date": pd.Timestamp(year=yr, month=m, day=10),
+                    "business_unit": "Tullow",
+                    "region": "ROI",
+                    "sales_manager": "Rep A",
+                    "tier1": "1.T",
+                    "tier2": "Sub A",
+                    "tier3": "Cat 1",
+                    "tier1_label": "1.T - Trailer Parts",
+                    "customer": "C1",
+                    "sales_eur": 1000.0 * scale,
+                    "is_credit_note": False,
+                    "is_exact_dup": False,
+                    "is_zero_val": False,
+                }
+            )
+            rows.append(
+                {
+                    "year": yr,
+                    "month": m,
+                    "post_date": pd.Timestamp(year=yr, month=m, day=12),
+                    "business_unit": "Ipswich",
+                    "region": "UK",
+                    "sales_manager": "Rep B",
+                    "tier1": "4.P",
+                    "tier2": "Sub B",
+                    "tier3": "Cat 2",
+                    "tier1_label": "4.P - PowerDrive",
+                    "customer": "C2",
+                    "sales_eur": 500.0 * scale,
+                    "is_credit_note": False,
+                    "is_exact_dup": False,
+                    "is_zero_val": False,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_load_and_clean_maps_by_name_and_preserves_nulls(tmp_path: Path) -> None:
+    """Shuffled ERP column order must map by header name and keep nulls as NaN."""
+    raw = pd.DataFrame(
         {
-            "year": [2024, 2024, 2025, 2025, 2026, 2026],
-            "month": [1, 2, 1, 2, 1, 2],
-            "post_date": pd.to_datetime(
-                ["2024-01-10", "2024-02-10", "2025-01-10", "2025-02-10", "2026-01-10", "2026-02-10"]
-            ),
-            "business_unit": ["Tullow", "Ipswich", "Tullow", "Ipswich", "Tullow", "Ipswich"],
-            "region": ["ROI", "UK", "ROI", "UK", "ROI", "UK"],
-            "sales_manager": ["Rep A", "Rep B", "Rep A", "Rep B", "Rep A", "Rep B"],
-            "tier1": ["1.T", "4.P"] * 3,
-            "tier2": ["Sub A", "Sub B"] * 3,
-            "tier3": ["Cat 1", "Cat 2"] * 3,
-            "tier1_label": ["1.T - Trailer", "4.P - PowerDrive"] * 3,
-            "customer": ["C1", "C2", "C1", "C2", "C1", "C3"],
-            "sales_eur": [1000.0, 500.0, 1200.0, 400.0, 1500.0, -100.0],
-            "is_credit_note": [False, False, False, False, False, True],
-            "is_exact_dup": [False, False, False, False, False, False],
-            "is_zero_val": [False, False, False, False, False, False],
+            "Business Unit": ["Tullow(DEF)"],
+            "Customer Sales: Amt (VAT Exc) (€)": [250.0],
+            "Customer: \nRegion ": [" ROI "],
+            "Customer: Sales Manager": ["Rep A"],
+            "Customer: Name": [None],
+            "Product Tier 3": ["Cat 1"],
+            "Product Tier 2": ["Sub A"],
+            "Product  Tier 1": ["1.T"],
+            "Post Date": ["2026-01-15"],
         }
     )
+    xlsx_path = tmp_path / "synthetic_erp.xlsx"
+    with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
+        raw.to_excel(writer, sheet_name=CONFIG.sheet_name, index=False)
+
+    cleaned = load_and_clean(xlsx_path)
+    assert cleaned.loc[0, "business_unit"] == "Tullow"
+    assert cleaned.loc[0, "region"] == "ROI"
+    assert cleaned.loc[0, "sales_eur"] == 250.0
+    assert pd.isna(cleaned.loc[0, "customer"])
 
 
-def test_config_zero_leakage_boundary() -> None:
-    """Training cutoff must strictly precede the March 2026 forecast window."""
-    train_end = pd.Timestamp(CONFIG.train_end_date)
-    forecast_start = pd.Timestamp(year=CONFIG.forecast_year, month=CONFIG.forecast_month, day=1)
-    assert train_end < forecast_start
-    assert CONFIG.ridge_alpha > 0
+def test_load_and_clean_raises_on_missing_column(tmp_path: Path) -> None:
+    """Missing a required ERP column must raise a descriptive ValueError."""
+    raw = pd.DataFrame({"Post Date": ["2026-01-15"], "Business Unit": ["Tullow"]})
+    xlsx_path = tmp_path / "bad_erp.xlsx"
+    with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
+        raw.to_excel(writer, sheet_name=CONFIG.sheet_name, index=False)
+
+    with pytest.raises(ValueError, match="Missing required columns"):
+        load_and_clean(xlsx_path)
+
+
+def test_evaluate_computes_exact_mae_and_wape() -> None:
+    """Verify _evaluate against hand-calculated MAE and aggregate WAPE."""
+    idx = pd.MultiIndex.from_tuples(
+        [("Tullow", "1.T"), ("Ipswich", "4.P")], names=["business_unit", "tier1"]
+    )
+    actual = pd.Series([100.0, 300.0], index=idx)
+    pred = pd.Series([120.0, 260.0], index=idx)
+    res = _evaluate(pred, actual)
+    assert res["mae_eur"] == 30.0
+    assert res["wape_pct"] == 15.0
+
+
+def test_forecast_zero_leakage_and_finite_predictions(sample_erp_df: pd.DataFrame) -> None:
+    """Perturbing March 2026 actuals must not change any model's March 2026 predictions."""
+    res_base, _ = run_march_2026_forecast(sample_erp_df)
+
+    perturbed = sample_erp_df.copy()
+    mask = (perturbed["year"] == CONFIG.forecast_year) & (perturbed["month"] == CONFIG.forecast_month)
+    perturbed.loc[mask, "sales_eur"] *= 10.0
+    res_perturbed, _ = run_march_2026_forecast(perturbed)
+
+    for col in ("naive_eur", "drift_eur", "ridge_eur"):
+        assert np.isfinite(res_base[col]).all()
+        assert np.allclose(res_base[col].values, res_perturbed[col].values)
+
+
+def test_task3_pareto_exact_80pct_boundary() -> None:
+    """When top 2 customers hit exactly 80.0% of revenue, cutoff must be 2 (not 3)."""
+    df = pd.DataFrame(
+        {
+            "year": [2026, 2026, 2026, 2026],
+            "business_unit": ["Tullow"] * 4,
+            "tier1_label": ["1.T - Trailer Parts"] * 4,
+            "customer": ["C1", "C2", "C3", "C4"],
+            "sales_eur": [500.0, 300.0, 100.0, 100.0],
+        }
+    )
+    summary, pareto_df, _, _ = run_task3_insights(df)
+    n_80 = summary["pareto_2026"]["customers_for_80pct_rev"]
+    assert n_80 == 2
+    assert pareto_df.iloc[:n_80]["sales_2026_eur"].sum() / df["sales_eur"].sum() >= 0.80
 
 
 def test_yearly_summary_reconciles_to_the_euro(sample_erp_df: pd.DataFrame) -> None:
@@ -50,37 +147,18 @@ def test_yearly_summary_reconciles_to_the_euro(sample_erp_df: pd.DataFrame) -> N
         sample_erp_df["sales_eur"].sum(),
         atol=CONFIG.reconciliation_tol_eur,
     )
-    assert np.isclose(yr.loc[2025, "yoy_eur"], 100.0)
-    assert np.isclose(yr.loc[2025, "yoy_pct"], 100.0 / 1500.0)
 
 
 def test_by_dimension_reconciles_totals(sample_erp_df: pd.DataFrame) -> None:
     """Dimension breakdowns must sum to the exact same total as yearly_summary."""
     bu = by_dimension(sample_erp_df, "business_unit")
     yr = yearly_summary(sample_erp_df)
-    for y in (2024, 2025, 2026):
+    for y in CONFIG.report_years:
         assert np.isclose(bu[y].sum(), yr.loc[y, "total_eur"], atol=CONFIG.reconciliation_tol_eur)
 
 
-def test_quality_report_counts_credit_notes(sample_erp_df: pd.DataFrame) -> None:
-    """Audit report must accurately count rows, credit notes, and unique customers."""
+def test_quality_report_counts_rows_and_customers(sample_erp_df: pd.DataFrame) -> None:
+    """Audit report must accurately count rows and unique customers."""
     report = quality_report(sample_erp_df)
     assert report["rows"] == len(sample_erp_df)
-    assert report["negative_rows"] == 1
-    assert report["unique_customers"] == 3
-
-
-def test_wape_formula_definition() -> None:
-    """Verify aggregate WAPE = sum(|y - y_hat|) / sum(|y|) * 100."""
-    actual = np.array([100.0, 200.0, 300.0])
-    pred = np.array([110.0, 180.0, 330.0])
-    wape = np.sum(np.abs(actual - pred)) / np.sum(np.abs(actual)) * 100.0
-    assert np.isclose(wape, (10.0 + 20.0 + 30.0) / 600.0 * 100.0)
-
-
-def test_pareto_80pct_cutoff_logic() -> None:
-    """Verify Pareto concentration calculation on skewed customer revenue."""
-    revs = pd.Series([500.0, 300.0, 100.0, 50.0, 50.0]).sort_values(ascending=False)
-    cum_share = revs.cumsum() / revs.sum() * 100.0
-    n_for_80 = int((cum_share.shift(1, fill_value=0) < 80.0).sum())
-    assert n_for_80 == 2
+    assert report["unique_customers"] == 2

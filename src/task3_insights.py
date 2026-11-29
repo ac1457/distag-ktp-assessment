@@ -10,14 +10,18 @@ from pathlib import Path
 
 import pandas as pd
 
+from config import CONFIG
 from data_prep import load_and_clean
 
 
 def run_task3_insights(df: pd.DataFrame) -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Compute Pareto concentration, BU retention/churn, and credit-note leakage."""
-    # 1. Customer Pareto Concentration (Q1 2026)
+    fc_year = CONFIG.forecast_year
+    prior_year = fc_year - 1
+
+    # 1. Customer Pareto Concentration
     c26 = (
-        df[df["year"] == 2026]
+        df[df["year"] == fc_year]
         .groupby("customer")["sales_eur"]
         .sum()
         .sort_values(ascending=False)
@@ -26,37 +30,38 @@ def run_task3_insights(df: pd.DataFrame) -> tuple[dict, pd.DataFrame, pd.DataFra
     pareto_df = pd.DataFrame({
         "customer": c26.index,
         "sales_2026_eur": c26.values,
-        "cum_share_pct": (c26.cumsum().values / total_26) * 100,
+        "cum_share_pct": (c26.cumsum().values / total_26) * 100 if total_26 else 0.0,
         "rank": range(1, len(c26) + 1),
     })
-    n_80 = int((pareto_df["cum_share_pct"] <= 80.0).sum()) + 1
+    n_80 = min(int((pareto_df["cum_share_pct"] < 80.0).sum()) + 1, len(pareto_df)) if len(pareto_df) else 0
 
     pareto_summary = {
         "active_customers_2026": int(len(c26)),
-        "top10_share_pct": round(float(c26.head(10).sum() / total_26 * 100), 2),
-        "top20_share_pct": round(float(c26.head(20).sum() / total_26 * 100), 2),
+        "top10_share_pct": round(float(c26.head(10).sum() / total_26 * 100), 2) if total_26 else 0.0,
+        "top20_share_pct": round(float(c26.head(20).sum() / total_26 * 100), 2) if total_26 else 0.0,
         "customers_for_80pct_rev": n_80,
-        "pct_customers_for_80pct_rev": round(n_80 / len(c26) * 100, 1),
+        "pct_customers_for_80pct_rev": round(n_80 / len(c26) * 100, 1) if len(c26) else 0.0,
     }
 
-    # 2. Customer Retention & Revenue Churn (Q1 2025 -> Q1 2026) by Business Unit
+    # 2. Customer Retention & Revenue Churn by Business Unit (dynamic BU discovery)
     churn_rows = []
-    for bu in ["Tullow", "Ipswich", "Dungannon"]:
+    for bu in sorted(df["business_unit"].dropna().unique()):
         sub = df[df["business_unit"] == bu]
-        c25 = set(sub[sub["year"] == 2025]["customer"].unique())
-        c26_set = set(sub[sub["year"] == 2026]["customer"].unique())
+        c25 = set(sub[sub["year"] == prior_year]["customer"].dropna().unique())
+        c26_set = set(sub[sub["year"] == fc_year]["customer"].dropna().unique())
         retained = c25 & c26_set
         churned = c25 - c26_set
         new_cust = c26_set - c25
 
-        churn_rev = float(sub[(sub["year"] == 2025) & (sub["customer"].isin(churned))]["sales_eur"].sum())
-        new_rev = float(sub[(sub["year"] == 2026) & (sub["customer"].isin(new_cust))]["sales_eur"].sum())
+        churn_rev = float(sub[(sub["year"] == prior_year) & (sub["customer"].isin(churned))]["sales_eur"].sum())
+        new_rev = float(sub[(sub["year"] == fc_year) & (sub["customer"].isin(new_cust))]["sales_eur"].sum())
+        retention_pct = round(len(retained) / len(c25) * 100, 1) if c25 else 0.0
 
         churn_rows.append({
             "business_unit": bu,
             "customers_2025": len(c25),
             "retained_count": len(retained),
-            "retention_rate_pct": round(len(retained) / len(c25) * 100, 1),
+            "retention_rate_pct": retention_pct,
             "churned_count": len(churned),
             "churned_rev_eur": round(churn_rev, 2),
             "new_count": len(new_cust),

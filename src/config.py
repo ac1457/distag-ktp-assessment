@@ -1,7 +1,6 @@
-
 """Centralised configuration and schema constants for the Distag QCS pipeline."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -17,6 +16,7 @@ class PipelineConfig:
     train_end_date: str = "2026-02-28"
     forecast_year: int = 2026
     forecast_month: int = 3
+    report_years: tuple[int, ...] = (2024, 2025, 2026)
 
     # Model hyperparameters
     ridge_alpha: float = 0.1
@@ -25,13 +25,19 @@ class PipelineConfig:
     # Reconciliation tolerance (€)
     reconciliation_tol_eur: float = 0.01
 
-    # Expected raw ERP columns for load-time schema validation
-    required_columns: tuple[str, ...] = (
-        "Document Date",
-        "Business Unit",
-        "Sales Manager",
-        "Tier 1",
-        "Line Total (EUR)",
+    # Whitespace-normalised raw ERP header -> internal column name
+    column_map: dict[str, str] = field(
+        default_factory=lambda: {
+            "Post Date": "post_date",
+            "Product Tier 1": "tier1",
+            "Product Tier 2": "tier2",
+            "Product Tier 3": "tier3",
+            "Customer: Name": "customer",
+            "Customer: Sales Manager": "sales_manager",
+            "Customer: Region": "region",
+            "Customer Sales: Amt (VAT Exc) (€)": "sales_eur",
+            "Business Unit": "business_unit",
+        }
     )
 
 

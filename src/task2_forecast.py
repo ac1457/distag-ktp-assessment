@@ -1,7 +1,7 @@
 """
 Step 2: Task 2 - March 2026 Sales Forecasting (Zero-Leakage Backtest)
 Compares Seasonal Naive, Drift-Adjusted Naive, and Panel Ridge Regression
-across all 18 Business Unit x Product Tier-1 series using MAE and WAPE.
+across all Business Unit x Product Tier-1 series using MAE and WAPE.
 """
 
 import json
@@ -14,11 +14,21 @@ from sklearn.linear_model import Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from config import CONFIG
 from data_prep import load_and_clean
 
 
+def _calendar_trading_days(year: int, month: int) -> int:
+    """Compute ex-ante weekday count (Mon-Fri) for a given calendar month."""
+    start = np.datetime64(f"{year}-{month:02d}-01")
+    end = np.datetime64(f"{year + 1}-01-01") if month == 12 else np.datetime64(f"{year}-{month + 1:02d}-01")
+    return int(np.busday_count(start, end))
+
+
 def _evaluate(pred: pd.Series, actual: pd.Series) -> dict:
-    """Compute MAE (€) and WAPE (%) overall, by Business Unit, and by Tier-1."""
+    """Compute MAE (€) and aggregate WAPE (%) overall, by Business Unit, and by Tier-1."""
+    if not np.isfinite(pred).all():
+        raise ValueError("Forecast contains non-finite values (NaN or inf).")
     err = (pred - actual).abs()
     wape_bu = (err.groupby(level=0).sum() / actual.groupby(level=0).sum() * 100).round(2)
     wape_t1 = (err.groupby(level=1).sum() / actual.groupby(level=1).sum() * 100).round(2)
@@ -32,8 +42,12 @@ def _evaluate(pred: pd.Series, actual: pd.Series) -> dict:
 
 
 def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Train strictly on data <= Feb 2026 and evaluate predictions against actual Mar 2026."""
-    # 1. Compute active trading days per (year, month)
+    """Train strictly on data prior to the configured hold-out month and evaluate."""
+    fc_year = CONFIG.forecast_year
+    fc_month = CONFIG.forecast_month
+    prior_year = fc_year - 1
+
+    # 1. Compute active trading days per historical (year, month)
     td = (
         df.groupby(["year", "month"])["post_date"]
         .nunique()
@@ -41,7 +55,7 @@ def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         .reset_index()
     )
 
-    # 2. Aggregate to 18 Business Unit x Tier-1 monthly series
+    # 2. Aggregate to Business Unit x Tier-1 monthly series
     g = (
         df.groupby(["business_unit", "tier1", "year", "month"])["sales_eur"]
         .sum()
@@ -51,56 +65,69 @@ def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     g["daily_rate"] = g["sales_eur"] / g["trading_days"]
     g["series_id"] = g["business_unit"] + "|" + g["tier1"]
 
-    # Hold-out target: March 2026
-    test = g[(g["year"] == 2026) & (g["month"] == 3)].copy()
-    train = g[~((g["year"] == 2026) & (g["month"] == 3))].copy()
-    act = test.set_index(["business_unit", "tier1"])["sales_eur"]
-    td_mar26 = int(test["trading_days"].iloc[0])
+    # Hold-out target driven by CONFIG
+    is_holdout = (g["year"] == fc_year) & (g["month"] == fc_month)
+    test = g[is_holdout].copy()
+    train = g[~is_holdout].copy()
+    if test.empty:
+        raise ValueError(f"No hold-out rows found for {fc_year}-{fc_month:02d}.")
 
-    # Model 1: Seasonal Naive (March 2025 carried forward)
-    m25 = (
-        g[(g["year"] == 2025) & (g["month"] == 3)]
+    act = test.set_index(["business_unit", "tier1"])["sales_eur"]
+    td_forecast = _calendar_trading_days(fc_year, fc_month)
+
+    # Historical series mean fallback if a series is absent in prior-year target month
+    hist_mean = train.groupby(["business_unit", "tier1"])["sales_eur"].mean().reindex(act.index).fillna(0.0)
+
+    # Model 1: Seasonal Naive (same month prior year carried forward)
+    m_prior = (
+        train[(train["year"] == prior_year) & (train["month"] == fc_month)]
         .set_index(["business_unit", "tier1"])["sales_eur"]
         .reindex(act.index)
     )
-    pred_naive = m25
+    pred_naive = m_prior.fillna(hist_mean)
 
-    # Model 2: Drift-Adjusted Naive (March 2025 scaled by Jan-Feb YoY growth)
-    jf25 = (
-        g[(g["year"] == 2025) & (g["month"].isin([1, 2]))]
+    # Model 2: Drift-Adjusted Naive (scaled by YTD prior-month YoY growth; fallback to naive on 0/NaN base)
+    ytd_months = list(range(1, fc_month))
+    jf_prior = (
+        train[(train["year"] == prior_year) & (train["month"].isin(ytd_months))]
         .groupby(["business_unit", "tier1"])["sales_eur"]
         .sum()
         .reindex(act.index)
     )
-    jf26 = (
-        g[(g["year"] == 2026) & (g["month"].isin([1, 2]))]
+    jf_curr = (
+        train[(train["year"] == fc_year) & (train["month"].isin(ytd_months))]
         .groupby(["business_unit", "tier1"])["sales_eur"]
         .sum()
         .reindex(act.index)
     )
-    pred_drift = m25 * (jf26 / jf25)
+    valid_drift = jf_prior.notna() & (jf_prior > 0) & jf_curr.notna()
+    pred_drift = pd.Series(
+        np.where(valid_drift, pred_naive * (jf_curr / jf_prior), pred_naive),
+        index=act.index,
+    )
 
     # Model 3: Panel Ridge Regression on log1p(daily_rate) with BU x Tier-1 fixed effects
+    base_year = int(train["year"].min())
     X_train = train[["series_id", "business_unit", "tier1", "month", "year"]].copy()
     X_train["month"] = X_train["month"].astype(str)
-    X_train["year_t"] = X_train["year"] - 2024
-    y_train = np.log1p(train["daily_rate"])
+    X_train["year_t"] = X_train["year"] - base_year
+    y_train = np.log1p(train["daily_rate"].clip(lower=0.0))
 
     X_test = test[["series_id", "business_unit", "tier1", "month", "year"]].copy()
     X_test["month"] = X_test["month"].astype(str)
-    X_test["year_t"] = X_test["year"] - 2024
+    X_test["year_t"] = X_test["year"] - base_year
 
     ridge_pipe = make_pipeline(
         ColumnTransformer([
             ("cat", OneHotEncoder(handle_unknown="ignore"), ["series_id", "business_unit", "tier1", "month"]),
             ("num", StandardScaler(), ["year_t"]),
         ]),
-        Ridge(alpha=0.1),
+        Ridge(alpha=CONFIG.ridge_alpha, random_state=CONFIG.random_state),
     )
     ridge_pipe.fit(X_train, y_train)
     pred_daily_rate = np.expm1(ridge_pipe.predict(X_test))
     pred_ridge = pd.Series(
-        pred_daily_rate * td_mar26,
+        pred_daily_rate * td_forecast,
         index=test.set_index(["business_unit", "tier1"]).index,
     ).reindex(act.index)
 
@@ -116,7 +143,8 @@ def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
     metrics = {
         "actual_total_eur": round(float(act.sum()), 2),
-        "trading_days_mar26": td_mar26,
+        "trading_days_mar26": td_forecast,
+        "trading_days_source": "ex-ante calendar weekdays (Mon-Fri)",
         "models": {
             "Seasonal Naive": _evaluate(pred_naive, act),
             "Drift-Adjusted Naive": _evaluate(pred_drift, act),

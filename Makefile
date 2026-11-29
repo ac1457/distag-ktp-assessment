@@ -1,18 +1,20 @@
 .PHONY: setup lint test run clean
 
+VENV := .venv/bin
+
 setup:
 	python3 -m venv .venv
-	.venv/bin/pip install --upgrade pip
-	.venv/bin/pip install -r requirements.txt pytest ruff
+	$(VENV)/pip install --upgrade pip
+	$(VENV)/pip install -r requirements.txt pytest ruff
 
 lint:
-	ruff check main.py src/ tests/
+	$(VENV)/ruff check main.py src/ tests/
 
 test:
-	pytest
+	$(VENV)/pytest
 
 run:
-	python main.py
+	$(VENV)/python main.py
 
 clean:
 	rm -rf __pycache__ src/__pycache__ tests/__pycache__ .pytest_cache .ruff_cache

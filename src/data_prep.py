@@ -8,7 +8,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-SRC_DEFAULT = Path(__file__).resolve().parent.parent / "data" / "Distag KTP Candidate Assessment_EssexUni Final.xlsx"
+from config import CONFIG
+
+SRC_DEFAULT = Path(__file__).resolve().parent.parent / CONFIG.default_input_path
 
 TIER1_LABELS = {
     "1.T": "1.T - Trailer Parts",
@@ -20,15 +22,20 @@ TIER1_LABELS = {
 }
 
 
-def load_and_clean(path: str = SRC_DEFAULT) -> pd.DataFrame:
-    """Load Master Data sheet, standardise schema/labels, and add audit + calendar flags."""
-    df = pd.read_excel(path, sheet_name="Master Data ")
+def load_and_clean(path: str | Path = SRC_DEFAULT) -> pd.DataFrame:
+    """Load Master Data sheet, validate schema by name, preserve nulls, and add audit flags."""
+    df = pd.read_excel(path, sheet_name=CONFIG.sheet_name)
 
-    # Standardise columns (strips trailing spaces, double spaces, and embedded newlines)
-    df.columns = [
-        "post_date", "tier1", "tier2", "tier3", "customer",
-        "sales_manager", "region", "sales_eur", "business_unit",
-    ]
+    # Normalise whitespace/newlines in raw headers and validate by name
+    df.columns = [" ".join(str(c).split()) for c in df.columns]
+    missing = [col for col in CONFIG.column_map if col not in df.columns]
+    if missing:
+        raise ValueError(
+            f"ERP schema validation failed. Missing required columns: {missing}. "
+            f"Found columns: {list(df.columns)}"
+        )
+
+    df = df[list(CONFIG.column_map.keys())].rename(columns=CONFIG.column_map)
     df["post_date"] = pd.to_datetime(df["post_date"])
 
     text_cols = [
@@ -36,7 +43,8 @@ def load_and_clean(path: str = SRC_DEFAULT) -> pd.DataFrame:
         "sales_manager", "region", "business_unit",
     ]
     for col in text_cols:
-        df[col] = df[col].astype(str).str.strip()
+        # Strip whitespace while preserving true NaN values for the quality audit
+        df[col] = df[col].where(df[col].isna(), df[col].astype(str).str.strip())
 
     # Standardise business unit label and add readable Tier-1 names
     df["business_unit"] = df["business_unit"].replace({"Tullow(DEF)": "Tullow"})
@@ -77,7 +85,7 @@ def quality_report(df: pd.DataFrame) -> dict:
         "date_range": [str(df["post_date"].min().date()), str(df["post_date"].max().date())],
         "negative_rows": int(df["is_credit_note"].sum()),
         "negative_eur": round(credit_val, 2),
-        "credit_rate_pct": round(abs(credit_val) / gross_pos * 100, 2),
+        "credit_rate_pct": round(abs(credit_val) / gross_pos * 100, 2) if gross_pos else 0.0,
         "zero_rows": int(df["is_zero_val"].sum()),
         "exact_duplicate_rows": int(df["is_exact_dup"].sum()),
         "exact_duplicate_eur": round(dup_val, 2),
@@ -102,12 +110,13 @@ def by_dimension(df: pd.DataFrame, dim: str) -> pd.DataFrame:
     """Task 1.2–1.4: Yearly totals, YoY € value, and safe YoY % (no inf on zero base)."""
     p = df.pivot_table(
         index=dim, columns="year", values="sales_eur", aggfunc="sum", fill_value=0.0
-    )
+    ).reindex(columns=list(CONFIG.report_years), fill_value=0.0)
     p["yoy_25_vs_24_eur"] = p[2025] - p[2024]
     p["yoy_25_vs_24_pct"] = np.where(p[2024] != 0, p["yoy_25_vs_24_eur"] / p[2024], np.nan)
     p["yoy_26_vs_25_eur"] = p[2026] - p[2025]
     p["yoy_26_vs_25_pct"] = np.where(p[2025] != 0, p["yoy_26_vs_25_eur"] / p[2025], np.nan)
-    p["share_2026_pct"] = p[2026] / p[2026].sum()
+    total_26 = p[2026].sum()
+    p["share_2026_pct"] = p[2026] / total_26 if total_26 else 0.0
     return p.sort_values(by=2026, ascending=False)
 
 
