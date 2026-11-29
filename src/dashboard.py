@@ -1,3 +1,4 @@
+
 """
 Step 4: Interactive HTML Dashboard Builder (Jinja2 + Plotly)
 Builds all charts and renders templates/dashboard.html -> outputs/Distag_Sales_Dashboard.html
@@ -34,6 +35,11 @@ def _fmt_eur(val: float) -> str:
     return f"€{val:,.0f}"
 
 
+def _fmt_k(val: float) -> str:
+    sign = "-" if val < 0 else ""
+    return f"{sign}€{abs(val) / 1e3:.1f}k"
+
+
 def _fmt_pct(val: float) -> str:
     if pd.isna(val) or np.isinf(val):
         return "New"
@@ -64,6 +70,41 @@ def build_dashboard(
     mgr = by_dimension(df, "sales_manager")
     t1 = by_dimension(df, "tier1_label")
     years = [2024, 2025, 2026]
+
+    # Dynamic Top Growth & Watchlist Business Units
+    top_bu = bu["yoy_26_vs_25_pct"].idxmax()
+    watch_bu = bu["yoy_26_vs_25_pct"].idxmin()
+
+    # Dynamic Best Forecasting Model & % error change vs. Seasonal Naive
+    models = forecast_metrics["models"]
+    best_model_key = min(models, key=lambda k: models[k]["wape_pct"])
+    naive_wape = models["Seasonal Naive"]["wape_pct"]
+    model_cards = []
+    for key, short_label in [
+        ("Seasonal Naive", "Seasonal Naive (Baseline)"),
+        ("Drift-Adjusted Naive", "Drift-Adjusted Naive"),
+        ("Panel Ridge (Log Daily Rate)", "Panel Ridge"),
+    ]:
+        m = models[key]
+        vs_naive = ""
+        if key != "Seasonal Naive" and naive_wape > 0:
+            delta_pct = (m["wape_pct"] - naive_wape) / naive_wape * 100
+            vs_naive = f"{delta_pct:+.1f}% error vs Naive"
+        model_cards.append({
+            "label": short_label,
+            "wape": f"{m['wape_pct']:.2f}",
+            "mae": _fmt_eur(m["mae_eur"]),
+            "is_best": key == best_model_key,
+            "vs_naive": vs_naive,
+        })
+
+    # Dynamic Churn & Returns insights
+    churn_work = churn_df.copy()
+    churn_work["net_drag"] = churn_work["new_rev_eur"] - churn_work["churned_rev_eur"]
+    worst_churn = churn_work.loc[churn_work["net_drag"].idxmin()]
+    top_ret = returns_df.loc[returns_df["credit_rate_pct"].idxmax()]
+    max_leak = returns_df.loc[returns_df["credits_eur"].idxmax()]
+    p_s = task3_summary["pareto_2026"]
 
     # Tab 1 charts
     fig_ov = go.Figure([
@@ -101,8 +142,12 @@ def build_dashboard(
     fc_bu = forecast_df.groupby("business_unit")[["actual_eur", "naive_eur", "drift_eur", "ridge_eur"]].sum()
     fig_fc_bu = go.Figure([
         go.Bar(name=lbl, x=fc_bu.index, y=fc_bu[col], marker_color=c)
-        for col, lbl, c in [("actual_eur", "Actual Mar-26", NAVY), ("naive_eur", "Seasonal Naive", SLATE),
-                            ("drift_eur", "Drift Naive", ORANGE), ("ridge_eur", "Panel Ridge (Best)", TEAL)]
+        for col, lbl, c in [
+            ("actual_eur", "Actual Mar-26", NAVY),
+            ("naive_eur", "Seasonal Naive", SLATE),
+            ("drift_eur", "Drift Naive", ORANGE),
+            ("ridge_eur", "Panel Ridge", TEAL),
+        ]
     ])
     fig_fc_bu.update_layout(title="March 2026 Forecast vs. Actual by Business Unit", barmode="group", yaxis_title="Sales (€)", height=380, legend=dict(orientation="h", y=1.12, x=1, xanchor="right"))
 
@@ -113,14 +158,14 @@ def build_dashboard(
                    text=forecast_df["business_unit"] + " | " + forecast_df["tier1"],
                    marker=dict(size=11, color=TEAL, line=dict(width=1, color="white"))),
     ])
-    fig_fc_scat.update_layout(title="Panel Ridge Accuracy: Predicted vs. Actual (18 Cells)", xaxis_title="Actual March 2026 (€)", yaxis_title="Predicted March 2026 (€)", height=380, showlegend=False)
+    fig_fc_scat.update_layout(title=f"Panel Ridge Accuracy: Predicted vs. Actual ({len(forecast_df)} Cells)", xaxis_title="Actual March 2026 (€)", yaxis_title="Predicted March 2026 (€)", height=380, showlegend=False)
 
     # Tab 4 charts
     p_sample = pareto_df.iloc[::max(1, len(pareto_df)//200)].copy()
     if pareto_df.index[-1] not in p_sample.index:
         p_sample = pd.concat([p_sample, pareto_df.iloc[[-1]]])
     fig_pareto = go.Figure(go.Scatter(x=p_sample["rank"] / len(pareto_df) * 100, y=p_sample["cum_share_pct"], mode="lines", fill="tozeroy", line=dict(color=NAVY, width=2.5)))
-    fig_pareto.add_hline(y=80, line_dash="dash", line_color=ORANGE, annotation_text="80% Revenue (9.9% Customers)")
+    fig_pareto.add_hline(y=80, line_dash="dash", line_color=ORANGE, annotation_text=f"80% Revenue ({p_s['pct_customers_for_80pct_rev']}% Customers)")
     fig_pareto.update_layout(title="Q1 2026 Customer Concentration (Pareto Curve)", xaxis_title="% of Active Customers (Ranked)", yaxis_title="Cumulative % of Revenue", height=360)
 
     fig_churn = go.Figure([
@@ -149,29 +194,31 @@ def build_dashboard(
         for _, r in forecast_df.sort_values("actual_eur", ascending=False).iterrows()
     )
 
-    m_n = forecast_metrics["models"]["Seasonal Naive"]
-    m_d = forecast_metrics["models"]["Drift-Adjusted Naive"]
-    m_r = forecast_metrics["models"]["Panel Ridge (Log Daily Rate)"]
-    p_s = task3_summary["pareto_2026"]
-
     context = {
+        "meta": {
+            "n_rows": f"{len(df):,}",
+            "n_bus": df["business_unit"].nunique(),
+            "n_divisions": df["tier1_label"].nunique(),
+            "bu_names": sorted(df["business_unit"].unique().tolist()),
+        },
         "kpi": {
             "total_26": f"€{yr.loc[2026, 'total_eur']/1e6:.2f}M",
             "yoy_26_pill": _pill(yr.loc[2026, "yoy_pct"]),
-            "yoy_26_eur": f"+€{yr.loc[2026, 'yoy_eur']/1e6:.2f}M",
+            "yoy_26_eur": f"{'+' if yr.loc[2026, 'yoy_eur'] >= 0 else '-'}€{abs(yr.loc[2026, 'yoy_eur'])/1e6:.2f}M",
             "ext_growth": _fmt_pct(yr_ext.loc[2026, "yoy_pct"]),
             "ext_total_26": f"€{yr_ext.loc[2026, 'total_eur']/1e6:.2f}M",
-            "dungannon_pill": _pill(bu.loc["Dungannon", "yoy_26_vs_25_pct"]),
-            "dungannon_eur": f"+€{bu.loc['Dungannon', 'yoy_26_vs_25_eur']/1e3:.0f}k",
-            "ipswich_pill": _pill(bu.loc["Ipswich", "yoy_26_vs_25_pct"]),
-            "ipswich_eur": f"-€{abs(bu.loc['Ipswich', 'yoy_26_vs_25_eur'])/1e3:.1f}k",
+            "top_bu_name": top_bu,
+            "top_bu_pill": _pill(bu.loc[top_bu, "yoy_26_vs_25_pct"]),
+            "top_bu_eur": f"+{_fmt_k(bu.loc[top_bu, 'yoy_26_vs_25_eur'])}" if bu.loc[top_bu, "yoy_26_vs_25_eur"] >= 0 else _fmt_k(bu.loc[top_bu, "yoy_26_vs_25_eur"]),
+            "watch_bu_name": watch_bu,
+            "watch_bu_pill": _pill(bu.loc[watch_bu, "yoy_26_vs_25_pct"]),
+            "watch_bu_eur": _fmt_k(bu.loc[watch_bu, "yoy_26_vs_25_eur"]),
         },
         "fc": {
             "actual_total": f"€{forecast_metrics['actual_total_eur']/1e6:.2f}M",
+            "n_series": len(forecast_df),
             "trading_days": forecast_metrics["trading_days_mar26"],
-            "naive_wape": f"{m_n['wape_pct']:.2f}", "naive_mae": _fmt_eur(m_n["mae_eur"]),
-            "drift_wape": f"{m_d['wape_pct']:.2f}", "drift_mae": _fmt_eur(m_d["mae_eur"]),
-            "ridge_wape": f"{m_r['wape_pct']:.2f}", "ridge_mae": _fmt_eur(m_r["mae_eur"]),
+            "model_cards": model_cards,
         },
         "t3": {
             "customers_80": p_s["customers_for_80pct_rev"],
@@ -179,6 +226,17 @@ def build_dashboard(
             "active_customers": p_s["active_customers_2026"],
             "top10_share": f"{p_s['top10_share_pct']:.1f}",
             "top20_share": f"{p_s['top20_share_pct']:.1f}",
+            "churn_bu": worst_churn["business_unit"],
+            "churn_retention_pct": f"{worst_churn['retention_rate_pct']:.1f}",
+            "churn_new_count": int(worst_churn["new_customers"]),
+            "churn_new_rev": _fmt_k(worst_churn["new_rev_eur"]),
+            "churn_lost_count": int(worst_churn["churned_customers"]),
+            "churn_lost_rev": _fmt_k(worst_churn["churned_rev_eur"]),
+            "churn_net_drag": _fmt_k(worst_churn["net_drag"]),
+            "top_ret_rate": f"{top_ret['credit_rate_pct']:.2f}",
+            "top_ret_div": top_ret["tier1_label"],
+            "max_leak_div": max_leak["tier1_label"],
+            "max_leak_eur": _fmt_k(max_leak["credits_eur"]),
         },
         "charts": {
             "ov": _fig_html(fig_ov, "c_ov"), "bu": _fig_html(fig_bu, "c_bu"), "reg": _fig_html(fig_reg, "c_reg"),

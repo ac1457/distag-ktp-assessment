@@ -20,6 +20,8 @@
   .tab-panel.active { display: block; }
   .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 20px; }
   .kpi-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; }
+  .kpi-card.best-model { border-color: #0D9488; border-width: 2px; }
+  .kpi-card.best-model .kpi-label, .kpi-card.best-model .kpi-val { color: #0D9488; }
   .kpi-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); font-weight: 600; }
   .kpi-val { font-size: 26px; font-weight: 700; color: var(--navy); margin: 6px 0 4px; }
   .kpi-sub { font-size: 12px; color: var(--muted); }
@@ -47,7 +49,7 @@
     <p>Q1 Transactional Analysis (Jan–Mar 2024–2026, € VAT Exc.) | KTP Candidate Assessment</p>
   </div>
   <div style="text-align:right; font-size:12px; color:#CBD5E1;">
-    196,917 ERP Lines &bull; 3 Business Units &bull; 6 Product Divisions
+    {{ meta.n_rows }} ERP Lines &bull; {{ meta.n_bus }} Business Units &bull; {{ meta.n_divisions }} Product Divisions
   </div>
 </header>
 
@@ -73,13 +75,13 @@
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Top Growth Unit</div>
-        <div class="kpi-val">Dungannon</div>
-        <div class="kpi-sub">{{ kpi.dungannon_pill | safe }} ({{ kpi.dungannon_eur }})</div>
+        <div class="kpi-val">{{ kpi.top_bu_name }}</div>
+        <div class="kpi-sub">{{ kpi.top_bu_pill | safe }} ({{ kpi.top_bu_eur }})</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Watchlist Unit</div>
-        <div class="kpi-val">Ipswich</div>
-        <div class="kpi-sub">{{ kpi.ipswich_pill | safe }} ({{ kpi.ipswich_eur }} YoY)</div>
+        <div class="kpi-val">{{ kpi.watch_bu_name }}</div>
+        <div class="kpi-sub">{{ kpi.watch_bu_pill | safe }} ({{ kpi.watch_bu_eur }} YoY)</div>
       </div>
     </div>
     <div class="card">{{ charts.ov | safe }}</div>
@@ -126,36 +128,28 @@
       <div class="kpi-card">
         <div class="kpi-label">Actual March 2026</div>
         <div class="kpi-val">{{ fc.actual_total }}</div>
-        <div class="kpi-sub">18 BU × Tier-1 series ({{ fc.trading_days }} trading days)</div>
+        <div class="kpi-sub">{{ fc.n_series }} BU × Tier-1 series ({{ fc.trading_days }} trading days)</div>
       </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Seasonal Naive (Baseline)</div>
-        <div class="kpi-val">{{ fc.naive_wape }}% WAPE</div>
-        <div class="kpi-sub">MAE: {{ fc.naive_mae }}</div>
+      {% for m in fc.model_cards %}
+      <div class="kpi-card {% if m.is_best %}best-model{% endif %}">
+        <div class="kpi-label">{{ m.label }}{% if m.is_best %} (Best){% endif %}</div>
+        <div class="kpi-val">{{ m.wape }}% WAPE</div>
+        <div class="kpi-sub">MAE: {{ m.mae }}{% if m.vs_naive %} ({{ m.vs_naive }}){% endif %}</div>
       </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Drift-Adjusted Naive</div>
-        <div class="kpi-val">{{ fc.drift_wape }}% WAPE</div>
-        <div class="kpi-sub">MAE: {{ fc.drift_mae }}</div>
-      </div>
-      <div class="kpi-card" style="border-color:#0D9488; border-width:2px;">
-        <div class="kpi-label" style="color:#0D9488;">Panel Ridge (Best Model)</div>
-        <div class="kpi-val" style="color:#0D9488;">{{ fc.ridge_wape }}% WAPE</div>
-        <div class="kpi-sub">MAE: {{ fc.ridge_mae }} (-22.8% error vs Naive)</div>
-      </div>
+      {% endfor %}
     </div>
     <div class="grid-2">
       <div class="card">{{ charts.fc_bu | safe }}</div>
       <div class="card">{{ charts.fc_scat | safe }}</div>
     </div>
     <div class="card">
-      <h3 style="margin-top:0;">March 2026 Forecast Breakdown (18 Business Unit × Tier-1 Series)</h3>
+      <h3 style="margin-top:0;">March 2026 Forecast Breakdown ({{ fc.n_series }} Business Unit × Tier-1 Series)</h3>
       <div class="controls">
         <select id="fcBuFilter" onchange="filterFcTable()">
           <option value="ALL">All Business Units</option>
-          <option value="Tullow">Tullow</option>
-          <option value="Ipswich">Ipswich</option>
-          <option value="Dungannon">Dungannon</option>
+          {% for bu_name in meta.bu_names %}
+          <option value="{{ bu_name }}">{{ bu_name }}</option>
+          {% endfor %}
         </select>
       </div>
       <table id="fcTable">
@@ -177,7 +171,7 @@
 
   <section id="tab4" class="tab-panel">
     <div class="callout">
-      <b>Key Commercial Takeaway for Management:</b> Ipswich retained <b>83.4%</b> of customers by count (highest of all 3 depots) and added <b>152 new accounts</b> (+€149k), yet suffered a <b>-€220k net customer revenue drag</b> because its 81 churned accounts represented <b>-€370k</b> in prior-year sales. Combined with extreme Pareto concentration (<b>9.9% of customers = 80% of revenue</b>), an automated early-warning churn monitor for the Top 113 accounts is the highest-ROI first KTP deliverable.
+      <b>Key Commercial Takeaway for Management:</b> {{ t3.churn_bu }} retained <b>{{ t3.churn_retention_pct }}%</b> of customers by count and added <b>{{ t3.churn_new_count }} new accounts</b> (+{{ t3.churn_new_rev }}), yet suffered a <b>{{ t3.churn_net_drag }} net customer revenue drag</b> because its {{ t3.churn_lost_count }} churned accounts represented <b>-{{ t3.churn_lost_rev }}</b> in prior-year sales. Combined with extreme Pareto concentration (<b>{{ t3.pct_customers_80 }}% of customers = 80% of revenue</b>), an automated early-warning churn monitor for the Top {{ t3.customers_80 }} accounts is the highest-ROI first KTP deliverable.
     </div>
     <div class="kpi-grid">
       <div class="kpi-card">
@@ -191,14 +185,14 @@
         <div class="kpi-sub">Top 20 accounts represent {{ t3.top20_share }}% of Q1 2026 sales</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Ipswich Churned Revenue</div>
-        <div class="kpi-val" style="color:#DC2626;">-€369.6k</div>
-        <div class="kpi-sub">Over 5× the churned revenue at Tullow or Dungannon</div>
+        <div class="kpi-label">{{ t3.churn_bu }} Churned Revenue</div>
+        <div class="kpi-val" style="color:#DC2626;">-{{ t3.churn_lost_rev }}</div>
+        <div class="kpi-sub">{{ t3.churn_lost_count }} lost accounts (net drag: {{ t3.churn_net_drag }})</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Highest Credit Note Rate</div>
-        <div class="kpi-val">1.42%</div>
-        <div class="kpi-sub">4.P PowerDrive (1.T Trailer Parts largest € leakage at €139.7k)</div>
+        <div class="kpi-val">{{ t3.top_ret_rate }}%</div>
+        <div class="kpi-sub">{{ t3.top_ret_div }} ({{ t3.max_leak_div }} largest € leakage at {{ t3.max_leak_eur }})</div>
       </div>
     </div>
     <div class="grid-2">
