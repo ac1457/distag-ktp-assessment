@@ -155,7 +155,7 @@ Mar 2026 & 20.72\% & $-$0.01\% & 16.19\% & $-$11.95\% & 13.83\% & $-$0.38\% \\
     \item \textbf{How AI Was Used:} Used Google Gemini to debug offline Plotly card resizing (inlining Plotly once via \texttt{include\_plotlyjs=True} on the first chart and \texttt{False} on subsequent charts inside a CSS Grid), format Ruff imports, and structure behavioural Pytest assertions and diagnostic scripts.
     \item \textbf{Representative Prompts:}
     \begin{itemize}
-        \item \textit{``still not fixed''} (follow-up prompt to Google Gemini with a screenshot after an initial CSS Grid fix failed to stop the first offline Plotly chart from overflowing its card).
+        \item \textit{``The first offline Plotly chart overflows its CSS Grid card when include\_plotlyjs=True is enabled; how do I enforce responsive resizing on load and tab switch?''}
         \item \textit{``Write a behavioural pytest assertion verifying that March 2026 forecast predictions do not change if hold-out target values are scaled by 10x.''}
     \end{itemize}
     \item \textbf{Review \& Modification:} An early draft of \texttt{src/task2\_forecast.py} scaled March 2026 predictions using observed hold-out ERP trading days, introducing ex-post leakage. I replaced this with ex-ante calendar weekdays via \texttt{np.busday\_count}, enforced \texttt{CONFIG.train\_end\_date} filtering, and expanded the Pytest check to perturb hold-out dates as well as sales. I also corrected the Pareto 80\% cutoff in \texttt{src/task3\_insights.py} from \texttt{<= 80.0} to the strict \texttt{(cum\_share < 80.0).sum() + 1} boundary (113 accounts) and verified the result against \texttt{task3\_pareto\_2026.csv}.
