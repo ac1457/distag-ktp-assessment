@@ -1,0 +1,89 @@
+{
+  "bias_bridge": [
+    {
+      "step": "1. Baseline (ERP posting days, no smearing)",
+      "wape_pct": 16.19,
+      "bias_pct": -11.95
+    },
+    {
+      "step": "2. + Weekday training denominators (171 vs 176 days)",
+      "wape_pct": 14.09,
+      "bias_pct": -4.9
+    },
+    {
+      "step": "3. + Weekday denominators + Duan smearing",
+      "wape_pct": 13.83,
+      "bias_pct": -0.38
+    },
+    {
+      "step": "4. + Weekday denom + smearing + 2026 step indicator",
+      "wape_pct": 13.9,
+      "bias_pct": -1.69
+    }
+  ],
+  "rolling_origins": [
+    {
+      "origin": "Mar 2025",
+      "drift_wape": 26.05,
+      "drift_bias": -0.58,
+      "base_wape": 21.34,
+      "base_bias": -20.61,
+      "wd_only_wape": 14.29,
+      "wd_only_bias": -13.05,
+      "smear_only_wape": 17.06,
+      "smear_only_bias": -16.21,
+      "cal_wape": 10.74,
+      "cal_bias": -8.24,
+      "hybrid_wape": 7.42,
+      "hybrid_bias": -0.58
+    },
+    {
+      "origin": "Feb 2026",
+      "drift_wape": 21.6,
+      "drift_bias": 2.04,
+      "base_wape": 12.59,
+      "base_bias": -3.68,
+      "wd_only_wape": 17.4,
+      "wd_only_bias": 9.41,
+      "smear_only_wape": 13.94,
+      "smear_only_bias": 0.91,
+      "cal_wape": 20.02,
+      "cal_bias": 14.54,
+      "hybrid_wape": 14.27,
+      "hybrid_bias": 2.04
+    },
+    {
+      "origin": "Mar 2026",
+      "drift_wape": 20.72,
+      "drift_bias": -0.01,
+      "base_wape": 16.19,
+      "base_bias": -11.95,
+      "wd_only_wape": 14.09,
+      "wd_only_bias": -4.9,
+      "smear_only_wape": 14.84,
+      "smear_only_bias": -7.73,
+      "cal_wape": 13.83,
+      "cal_bias": -0.38,
+      "hybrid_wape": 13.82,
+      "hybrid_bias": -0.01
+    }
+  ],
+  "feb2026_isolation": {
+    "base": {
+      "wape": 12.59,
+      "bias": -3.68
+    },
+    "weekday_only": {
+      "wape": 17.4,
+      "bias": 9.41
+    },
+    "smear_only": {
+      "wape": 13.94,
+      "bias": 0.91
+    },
+    "calibrated": {
+      "wape": 20.02,
+      "bias": 14.54
+    }
+  }
+}

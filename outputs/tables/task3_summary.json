@@ -1,0 +1,88 @@
+{
+  "pareto_2026": {
+    "active_customers_2026": 1143,
+    "top10_share_pct": 36.22,
+    "top20_share_pct": 48.66,
+    "customers_for_80pct_rev": 113,
+    "pct_customers_for_80pct_rev": 9.9
+  },
+  "churn_by_bu": [
+    {
+      "business_unit": "Dungannon",
+      "customers_2025": 208,
+      "retained_count": 167,
+      "retention_rate_pct": 80.3,
+      "churned_count": 41,
+      "churned_rev_eur": 66029.09,
+      "new_count": 88,
+      "new_rev_eur": 176643.45,
+      "net_customer_rev_delta_eur": 110614.36
+    },
+    {
+      "business_unit": "Ipswich",
+      "customers_2025": 488,
+      "retained_count": 407,
+      "retention_rate_pct": 83.4,
+      "churned_count": 81,
+      "churned_rev_eur": 369588.39,
+      "new_count": 152,
+      "new_rev_eur": 149343.34,
+      "net_customer_rev_delta_eur": -220245.05
+    },
+    {
+      "business_unit": "Tullow",
+      "customers_2025": 356,
+      "retained_count": 287,
+      "retention_rate_pct": 80.6,
+      "churned_count": 69,
+      "churned_rev_eur": 71772.04,
+      "new_count": 106,
+      "new_rev_eur": 131149.65,
+      "net_customer_rev_delta_eur": 59377.61
+    }
+  ],
+  "returns_by_tier1": [
+    {
+      "tier1_label": "4.P - PowerDrive",
+      "gross_sales_eur": 2111568.41,
+      "credits_eur": 29993.03,
+      "credit_rows": 325,
+      "credit_rate_pct": 1.42
+    },
+    {
+      "tier1_label": "1.T - Trailer Parts",
+      "gross_sales_eur": 12604206.38,
+      "credits_eur": 139728.27,
+      "credit_rows": 522,
+      "credit_rate_pct": 1.11
+    },
+    {
+      "tier1_label": "2.H - Hydraulics",
+      "gross_sales_eur": 6107384.84,
+      "credits_eur": 59562.2,
+      "credit_rows": 548,
+      "credit_rate_pct": 0.98
+    },
+    {
+      "tier1_label": "3.B - Belts",
+      "gross_sales_eur": 2481440.64,
+      "credits_eur": 23110.41,
+      "credit_rows": 672,
+      "credit_rate_pct": 0.93
+    },
+    {
+      "tier1_label": "5.A - Agri-Parts",
+      "gross_sales_eur": 2015558.97,
+      "credits_eur": 10698.4,
+      "credit_rows": 80,
+      "credit_rate_pct": 0.53
+    },
+    {
+      "tier1_label": "6.O - OEM Components",
+      "gross_sales_eur": 5289615.74,
+      "credits_eur": 19049.72,
+      "credit_rows": 43,
+      "credit_rate_pct": 0.36
+    }
+  ]
+}
