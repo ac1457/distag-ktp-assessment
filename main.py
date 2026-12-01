@@ -64,10 +64,11 @@ def main() -> None:
     tables_dir.mkdir(parents=True, exist_ok=True)
 
     # Independent pre-cleaning raw Excel audit for end-to-end reconciliation
-    raw_xl = pd.read_excel(args.input)
+    raw_xl = pd.read_excel(args.input, sheet_name=CONFIG.sheet_name)
+    raw_xl.columns = [" ".join(str(c).split()) for c in raw_xl.columns]
+    raw_sales_col = next(k for k, v in CONFIG.column_map.items() if v == "sales_eur")
     raw_xl_rows = int(len(raw_xl))
-    sales_col = next(c for c in raw_xl.columns if "Sales Value" in str(c))
-    raw_xl_total = float(pd.to_numeric(raw_xl[sales_col], errors="raise").sum())
+    raw_xl_total = float(pd.to_numeric(raw_xl[raw_sales_col], errors="raise").sum())
 
     logger.info("1/4 Loading & validating ERP transactions from %s", args.input.name)
     df = load_and_clean(args.input)
@@ -148,7 +149,6 @@ def main() -> None:
             "forecast_year": CONFIG.forecast_year,
             "forecast_month": CONFIG.forecast_month,
             "ridge_alpha": CONFIG.ridge_alpha,
-            "pareto_threshold_pct": CONFIG.pareto_threshold_pct,
         },
         "reconciliation": {
             "raw_excel_rows": raw_xl_rows,

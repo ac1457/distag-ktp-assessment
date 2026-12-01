@@ -8,10 +8,9 @@ import plotly.graph_objects as go
 import pytest
 
 from config import CONFIG
-from dashboard import _fig_html
+from dashboard import _fig_html, build_dashboard
 from data_prep import by_dimension, load_and_clean, quality_report, yearly_summary
 from task2_forecast import _evaluate, run_march_2026_forecast, run_posthoc_diagnostics
-from dashboard import build_dashboard
 from task3_insights import run_task3_insights
 
 
@@ -207,6 +206,7 @@ def test_dashboard_renders_offline_with_yoy_tables(
         out_path=tmp_path / "dash.html",
     )
     html_text = out_html.read_text(encoding="utf-8")
-    assert "cdn.plot.ly" not in html_text
+    assert 'src="https://cdn.plot.ly' not in html_text
+    assert "plotly.js" in html_text
     assert "Business Unit YoY Summary" in html_text
     assert "Customer Region YoY Summary" in html_text

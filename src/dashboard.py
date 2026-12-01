@@ -1,10 +1,10 @@
-import html
 
 """
 Step 4: Interactive HTML Dashboard Builder (Jinja2 + Plotly)
 Builds all charts and renders templates/dashboard.html -> outputs/Distag_Sales_Dashboard.html
 """
 
+import html
 from pathlib import Path
 
 import numpy as np
