@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from config import CONFIG
 from dashboard import build_dashboard
 from data_prep import by_dimension, load_and_clean, quality_report, yearly_summary
-from task2_forecast import run_march_2026_forecast
+from task2_forecast import run_march_2026_forecast, run_posthoc_diagnostics
 from task3_insights import run_task3_insights
 
 logging.basicConfig(
@@ -99,6 +99,10 @@ def main() -> None:
     forecast_df.to_csv(tables_dir / "task2_march2026_forecasts.csv", index=False)
     (tables_dir / "task2_metrics.json").write_text(
         json.dumps(forecast_metrics, indent=2), encoding="utf-8"
+    )
+    diag_metrics = run_posthoc_diagnostics(df)
+    (tables_dir / "task2_diagnostics.json").write_text(
+        json.dumps(diag_metrics, indent=2), encoding="utf-8"
     )
     ridge_wape = forecast_metrics["models"]["Panel Ridge (Log Daily Rate)"]["wape_pct"]
     logger.info("    Best model (Panel Ridge) achieved %.2f%% WAPE", ridge_wape)
