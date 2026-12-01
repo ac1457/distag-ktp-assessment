@@ -10,7 +10,8 @@ import pytest
 from config import CONFIG
 from dashboard import _fig_html
 from data_prep import by_dimension, load_and_clean, quality_report, yearly_summary
-from task2_forecast import _evaluate, run_march_2026_forecast
+from task2_forecast import _evaluate, run_march_2026_forecast, run_posthoc_diagnostics
+from dashboard import build_dashboard
 from task3_insights import run_task3_insights
 
 
@@ -125,12 +126,13 @@ def test_evaluate_computes_exact_mae_and_wape() -> None:
 
 
 def test_forecast_zero_leakage_and_finite_predictions(sample_erp_df: pd.DataFrame) -> None:
-    """Perturbing March 2026 actuals must not change any model's March 2026 predictions."""
+    """Perturbing March 2026 sales AND shifting hold-out dates must not alter predictions."""
     res_base, _ = run_march_2026_forecast(sample_erp_df)
 
     perturbed = sample_erp_df.copy()
     mask = (perturbed["year"] == CONFIG.forecast_year) & (perturbed["month"] == CONFIG.forecast_month)
     perturbed.loc[mask, "sales_eur"] *= 10.0
+    perturbed.loc[mask, "post_date"] = perturbed.loc[mask, "post_date"] + pd.Timedelta(days=1)
     res_perturbed, _ = run_march_2026_forecast(perturbed)
 
     for col in ("naive_eur", "drift_eur", "ridge_eur"):
@@ -178,3 +180,33 @@ def test_quality_report_counts_rows_and_customers(sample_erp_df: pd.DataFrame) -
     report = quality_report(sample_erp_df)
     assert report["rows"] == len(sample_erp_df)
     assert report["unique_customers"] == 2
+
+
+def test_posthoc_diagnostics_reproduces_bridge_and_rolling(sample_erp_df: pd.DataFrame) -> None:
+    """Post-hoc diagnostics must return 4 bridge steps and 3 rolling origins."""
+    diag = run_posthoc_diagnostics(sample_erp_df)
+    assert len(diag["bias_bridge"]) == 4
+    assert len(diag["rolling_origins"]) == 3
+    assert "weekday_only" in diag["feb2026_isolation"]
+
+
+def test_dashboard_renders_offline_with_yoy_tables(
+    sample_erp_df: pd.DataFrame, tmp_path: Path
+) -> None:
+    """Dashboard HTML must bundle Plotly inline and include BU and Region YoY tables."""
+    fc_df, fc_metrics = run_march_2026_forecast(sample_erp_df)
+    t3_sum, pareto_df, churn_df, ret_df = run_task3_insights(sample_erp_df)
+    out_html = build_dashboard(
+        df=sample_erp_df,
+        forecast_df=fc_df,
+        forecast_metrics=fc_metrics,
+        task3_summary=t3_sum,
+        pareto_df=pareto_df,
+        churn_df=churn_df,
+        returns_df=ret_df,
+        out_path=tmp_path / "dash.html",
+    )
+    html_text = out_html.read_text(encoding="utf-8")
+    assert "cdn.plot.ly" not in html_text
+    assert "Business Unit YoY Summary" in html_text
+    assert "Customer Region YoY Summary" in html_text

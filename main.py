@@ -1,10 +1,9 @@
-"""
-Main entry point for the Distag QCS / University of Essex KTP Assessment.
-Runs Steps 1–4 end-to-end and generates outputs/Distag_Sales_Dashboard.html
-plus an auditable outputs/run_manifest.json.
-"""
+"""End-to-end execution entry point for the Distag QCS KTP Candidate Assessment."""
+
+from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import sys
@@ -12,32 +11,35 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "src"))
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
 
-from config import CONFIG
-from dashboard import build_dashboard
-from data_prep import by_dimension, load_and_clean, quality_report, yearly_summary
-from task2_forecast import run_march_2026_forecast, run_posthoc_diagnostics
-from task3_insights import run_task3_insights
+import pandas as pd  # noqa: E402
+
+from config import CONFIG  # noqa: E402
+from dashboard import build_dashboard  # noqa: E402
+from data_prep import by_dimension, load_and_clean, quality_report, yearly_summary  # noqa: E402
+from task2_forecast import run_march_2026_forecast, run_posthoc_diagnostics  # noqa: E402
+from task3_insights import run_task3_insights  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
     datefmt="%H:%M:%S",
 )
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("distag_pipeline")
 
 
 def parse_args() -> argparse.Namespace:
-    """Parse CLI arguments with defaults sourced from src/config.py."""
     parser = argparse.ArgumentParser(
-        description="Distag QCS Sales Analytics & Forecasting Pipeline"
+        description="Run the Distag QCS sales analytics, forecasting, and dashboard pipeline."
     )
     parser.add_argument(
         "--input",
         type=Path,
         default=ROOT / CONFIG.default_input_path,
-        help="Path to the raw ERP Excel workbook.",
+        help="Path to raw ERP Excel workbook.",
     )
     parser.add_argument(
         "--output-dir",
@@ -49,9 +51,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    """Execute the full analytics, forecasting, and reporting pipeline."""
     args = parse_args()
-
     if not args.input.exists():
         msg = (
             f"Input ERP workbook not found at '{args.input}'. "
@@ -63,29 +63,33 @@ def main() -> None:
     tables_dir = args.output_dir / "tables"
     tables_dir.mkdir(parents=True, exist_ok=True)
 
-    logger.info("1/4 Loading and auditing raw ERP data from %s", args.input.name)
-    df = load_and_clean(str(args.input))
+    # Independent pre-cleaning raw Excel audit for end-to-end reconciliation
+    raw_xl = pd.read_excel(args.input)
+    raw_xl_rows = int(len(raw_xl))
+    sales_col = next(c for c in raw_xl.columns if "Sales Value" in str(c))
+    raw_xl_total = float(pd.to_numeric(raw_xl[sales_col], errors="raise").sum())
+
+    logger.info("1/4 Loading & validating ERP transactions from %s", args.input.name)
+    df = load_and_clean(args.input)
     audit = quality_report(df)
-    (tables_dir / "data_quality_audit.json").write_text(
-        json.dumps(audit, indent=2), encoding="utf-8"
-    )
-    logger.info(
-        "    Loaded %s rows (%s credit notes flagged)",
-        f"{audit['rows']:,}",
-        audit["negative_rows"],
-    )
 
     logger.info("2/4 Exporting Task 1 YoY sales summaries & verifying reconciliation...")
-    yr_summary = yearly_summary(df)
-    raw_total = float(df["sales_eur"].sum())
-    agg_total = float(yr_summary["total_eur"].sum())
-    if abs(raw_total - agg_total) > CONFIG.reconciliation_tol_eur:
+    yr = yearly_summary(df)
+    agg_total = float(yr["total_eur"].sum())
+    cleaned_total = float(df["sales_eur"].sum())
+    row_match = len(df) == raw_xl_rows
+    eur_match = (
+        abs(raw_xl_total - cleaned_total) <= CONFIG.reconciliation_tol_eur
+        and abs(raw_xl_total - agg_total) <= CONFIG.reconciliation_tol_eur
+    )
+    is_reconciled = bool(row_match and eur_match)
+    if not is_reconciled:
         raise ValueError(
-            f"Euro reconciliation failed: raw (€{raw_total:,.2f}) != aggregated (€{agg_total:,.2f})"
+            f"Reconciliation failed: raw_excel=({raw_xl_rows}, €{raw_xl_total:,.2f}) vs "
+            f"cleaned=({len(df)}, €{cleaned_total:,.2f}) vs agg=€{agg_total:,.2f}"
         )
-    logger.info("    Reconciled to the euro: €%s", f"{raw_total:,.2f}")
 
-    yr_summary.round(2).to_csv(tables_dir / "task1_overall.csv")
+    yr.to_csv(tables_dir / "task1_overall_yearly.csv")
     for name, col in [
         ("business_unit", "business_unit"),
         ("region", "region"),
@@ -94,7 +98,7 @@ def main() -> None:
     ]:
         by_dimension(df, col).round(2).to_csv(tables_dir / f"task1_{name}.csv")
 
-    logger.info("3/4 Running Task 2 zero-leakage March 2026 forecast...")
+    logger.info("3/4 Running March 2026 forecast & post-hoc diagnostics...")
     forecast_df, forecast_metrics = run_march_2026_forecast(df)
     forecast_df.to_csv(tables_dir / "task2_march2026_forecasts.csv", index=False)
     (tables_dir / "task2_metrics.json").write_text(
@@ -105,54 +109,61 @@ def main() -> None:
         json.dumps(diag_metrics, indent=2), encoding="utf-8"
     )
     ridge_wape = forecast_metrics["models"]["Panel Ridge (Log Daily Rate)"]["wape_pct"]
-    logger.info("    Best model (Panel Ridge) achieved %.2f%% WAPE", ridge_wape)
+    drift_m = forecast_metrics["models"]["Drift-Adjusted Naive"]
+    logger.info(
+        "    Panel Ridge achieved %.2f%% pooled WAPE (Drift Naive: %.2f%% WAPE, %+.2f%% aggregate bias)",
+        ridge_wape,
+        drift_m["wape_pct"],
+        drift_m["bias_pct"],
+    )
 
-    logger.info("4/4 Running Task 3 commercial insights & rendering HTML dashboard...")
-    t3_summary, pareto_df, churn_df, returns_df = run_task3_insights(df)
+    logger.info("4/4 Computing Task 3 commercial insights & building HTML dashboard...")
+    task3_summary, pareto_df, churn_df, returns_df = run_task3_insights(df)
     pareto_df.to_csv(tables_dir / "task3_pareto_2026.csv", index=False)
-    churn_df.to_csv(tables_dir / "task3_churn_by_bu.csv", index=False)
-    returns_df.to_csv(tables_dir / "task3_returns_by_tier1.csv", index=False)
+    churn_df.to_csv(tables_dir / "task3_churn_2025_to_2026.csv", index=False)
+    returns_df.to_csv(tables_dir / "task3_returns_by_division.csv", index=False)
+    (tables_dir / "task3_summary.json").write_text(
+        json.dumps(task3_summary, indent=2), encoding="utf-8"
+    )
 
-    dash_path = build_dashboard(
+    dashboard_path = args.output_dir / "Distag_Sales_Dashboard.html"
+    build_dashboard(
         df=df,
         forecast_df=forecast_df,
         forecast_metrics=forecast_metrics,
-        task3_summary=t3_summary,
+        task3_summary=task3_summary,
         pareto_df=pareto_df,
         churn_df=churn_df,
         returns_df=returns_df,
-        out_path=args.output_dir / "Distag_Sales_Dashboard.html",
+        out_path=dashboard_path,
     )
 
+    input_sha256 = hashlib.sha256(args.input.read_bytes()).hexdigest()[:16]
     manifest = {
-        "run_timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "input_file": str(args.input),
+        "input_sha256_prefix": input_sha256,
         "config": {
             "train_end_date": CONFIG.train_end_date,
             "forecast_year": CONFIG.forecast_year,
             "forecast_month": CONFIG.forecast_month,
             "ridge_alpha": CONFIG.ridge_alpha,
-            "random_state": CONFIG.random_state,
+            "pareto_threshold_pct": CONFIG.pareto_threshold_pct,
         },
         "reconciliation": {
-            "raw_total_eur": round(raw_total, 2),
-            "aggregated_total_eur": round(agg_total, 2),
-            "reconciled": True,
+            "raw_excel_rows": raw_xl_rows,
+            "cleaned_rows": len(df),
+            "raw_excel_total_eur": round(raw_xl_total, 2),
+            "cleaned_total_eur": round(cleaned_total, 2),
+            "aggregated_yearly_total_eur": round(agg_total, 2),
+            "reconciled": is_reconciled,
         },
-        "data_audit_summary": {
-            "rows": audit["rows"],
-            "negative_rows": audit["negative_rows"],
-            "unique_customers": audit["unique_customers"],
-        },
-        "forecast_models": forecast_metrics["models"],
-        "pareto_2026": t3_summary["pareto_2026"],
-        "dashboard_path": str(dash_path),
+        "data_audit": audit,
     }
-    manifest_path = args.output_dir / "run_manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-
-    logger.info("Done! Dashboard saved to: %s", dash_path)
-    logger.info("Run manifest saved to: %s", manifest_path)
+    (args.output_dir / "run_manifest.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf-8"
+    )
+    logger.info("Pipeline complete -> %s", dashboard_path)
 
 
 if __name__ == "__main__":

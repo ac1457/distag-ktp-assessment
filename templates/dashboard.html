@@ -92,8 +92,22 @@
     </div>
     <div class="card">{{ charts.ov | safe }}</div>
     <div class="grid-2">
-      <div class="card">{{ charts.bu | safe }}</div>
-      <div class="card">{{ charts.reg | safe }}</div>
+      <div class="card">
+        {{ charts.bu | safe }}
+        <h4 style="margin:12px 0 6px;">Business Unit YoY Summary (Q1 2024–2026)</h4>
+        <table>
+          <thead><tr><th>Business Unit</th><th>Q1 2024</th><th>Q1 2025</th><th>Q1 2026</th><th>YoY 25→26 (€)</th><th>YoY 25→26 (%)</th></tr></thead>
+          <tbody>{{ tables.bu_rows | safe }}</tbody>
+        </table>
+      </div>
+      <div class="card">
+        {{ charts.reg | safe }}
+        <h4 style="margin:12px 0 6px;">Customer Region YoY Summary (Q1 2024–2026)</h4>
+        <table>
+          <thead><tr><th>Region</th><th>Q1 2024</th><th>Q1 2025</th><th>Q1 2026</th><th>YoY 25→26 (€)</th><th>YoY 25→26 (%)</th></tr></thead>
+          <tbody>{{ tables.reg_rows | safe }}</tbody>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -138,7 +152,7 @@
       </div>
       {% for m in fc.model_cards %}
       <div class="kpi-card {% if m.is_best %}best-model{% endif %}">
-        <div class="kpi-label">{{ m.label }}{% if m.is_best %} (Best){% endif %}</div>
+        <div class="kpi-label">{{ m.label }}{% if m.is_best %} (Lowest Series WAPE){% endif %}</div>
         <div class="kpi-val">{{ m.wape }}% WAPE</div>
         <div class="kpi-sub">MAE: {{ m.mae }}{% if m.vs_naive %} ({{ m.vs_naive }}){% endif %}</div>
       </div>
@@ -177,7 +191,7 @@
 
   <section id="tab4" class="tab-panel">
     <div class="callout">
-      <b>Key Commercial Takeaway for Management:</b> {{ t3.churn_bu }} retained <b>{{ t3.churn_retention_pct }}%</b> of customers by count and added <b>{{ t3.churn_new_count }} new accounts</b> (+{{ t3.churn_new_rev }}), yet suffered a <b>{{ t3.churn_net_drag }} net customer revenue drag</b> because its {{ t3.churn_lost_count }} churned accounts represented <b>-{{ t3.churn_lost_rev }}</b> in prior-year sales. Combined with extreme Pareto concentration (<b>{{ t3.pct_customers_80 }}% of customers = 80% of revenue</b>), an automated early-warning churn monitor for the Top {{ t3.customers_80 }} accounts is the highest-ROI first KTP deliverable.
+      <b>Key Commercial Takeaway for Management:</b> {{ t3.churn_bu }} retained <b>{{ t3.churn_retention_pct }}%</b> of customers by count and added <b>{{ t3.churn_new_count }} new accounts</b> (+{{ t3.churn_new_rev }}), yet suffered a <b>{{ t3.churn_net_drag }} net customer revenue drag</b> because its {{ t3.churn_lost_count }} churned accounts represented <b>-{{ t3.churn_lost_rev }}</b> in prior-year sales. Combined with strong Pareto concentration (<b>{{ t3.pct_customers_80 }}% of customers = 80% of revenue</b>), an automated early-warning churn monitor for the Top {{ t3.customers_80 }} accounts is a high-priority first KTP deliverable.
     </div>
     <div class="kpi-grid">
       <div class="kpi-card">

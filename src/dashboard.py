@@ -1,3 +1,4 @@
+import html
 
 """
 Step 4: Interactive HTML Dashboard Builder (Jinja2 + Plotly)
@@ -187,19 +188,29 @@ def build_dashboard(
     fig_churn.update_layout(title="Customer Revenue Churn vs. Acquisition (Q1 2025 → Q1 2026)", barmode="relative", yaxis_title="Revenue Impact (€)", height=360, legend=dict(orientation="h", y=1.12, x=1, xanchor="right"))
 
     fig_ret = go.Figure(go.Bar(x=returns_df["tier1_label"], y=returns_df["credit_rate_pct"], text=[f"{v:.2f}%" for v in returns_df["credit_rate_pct"]], textposition="outside", marker_color=ORANGE))
-    fig_ret.update_layout(title="Credit Note / Return Rate (% of Gross Sales) by Division", yaxis_title="Credit Rate (%)", height=360)
+    fig_ret.update_layout(title="Credit Note Rate (% of Gross Sales) by Division", yaxis_title="Credit Rate (%)", height=360)
 
-    # Interactive table rows
+    # Interactive table rows (escaped)
+    def _dim_yoy_rows(dim_df: pd.DataFrame) -> str:
+        return "".join(
+            f"<tr><td><b>{html.escape(str(name))}</b></td>"
+            f"<td>{_fmt_eur(r[2024])}</td><td>{_fmt_eur(r[2025])}</td><td>{_fmt_eur(r[2026])}</td>"
+            f"<td>{_fmt_eur(r['yoy_26_vs_25_eur'])}</td><td>{_pill(r['yoy_26_vs_25_pct'])}</td></tr>"
+            for name, r in dim_df.iterrows()
+        )
+
+    bu_rows = _dim_yoy_rows(bu)
+    reg_rows = _dim_yoy_rows(reg)
     mgr_rows = "".join(
         f"<tr data-type='{'Non-Rep' if name in ('Inter', 'Office') else 'Sales Rep'}'>"
-        f"<td><b>{name}</b></td><td><span class='badge'>{'Non-Rep' if name in ('Inter', 'Office') else 'Sales Rep'}</span></td>"
+        f"<td><b>{html.escape(str(name))}</b></td><td><span class='badge'>{'Non-Rep' if name in ('Inter', 'Office') else 'Sales Rep'}</span></td>"
         f"<td data-val='{r[2024]}'>{_fmt_eur(r[2024])}</td><td data-val='{r[2025]}'>{_fmt_eur(r[2025])}</td>"
         f"<td data-val='{r[2026]}'>{_fmt_eur(r[2026])}</td><td data-val='{r['yoy_26_vs_25_eur']}'>{_fmt_eur(r['yoy_26_vs_25_eur'])}</td>"
         f"<td data-val='{r['yoy_26_vs_25_pct'] if pd.notna(r['yoy_26_vs_25_pct']) else 999}'>{_pill(r['yoy_26_vs_25_pct'])}</td></tr>"
         for name, r in mgr.iterrows()
     )
     fc_rows = "".join(
-        f"<tr data-bu='{r['business_unit']}'><td>{r['business_unit']}</td><td><b>{r['tier1']}</b></td>"
+        f"<tr data-bu='{html.escape(str(r['business_unit']))}'><td>{html.escape(str(r['business_unit']))}</td><td><b>{html.escape(str(r['tier1']))}</b></td>"
         f"<td data-val='{r['actual_eur']}'>{_fmt_eur(r['actual_eur'])}</td><td data-val='{r['naive_eur']}'>{_fmt_eur(r['naive_eur'])}</td>"
         f"<td data-val='{r['drift_eur']}'>{_fmt_eur(r['drift_eur'])}</td><td data-val='{r['ridge_eur']}'><b>{_fmt_eur(r['ridge_eur'])}</b></td>"
         f"<td data-val='{r['ridge_abs_err']}'>{_fmt_eur(r['ridge_abs_err'])}</td></tr>"
@@ -262,7 +273,7 @@ def build_dashboard(
             "churn": _fig_html(fig_churn, "c_ch"),
             "ret": _fig_html(fig_ret, "c_ret"),
         },
-        "tables": {"mgr_rows": mgr_rows, "fc_rows": fc_rows},
+        "tables": {"bu_rows": bu_rows, "reg_rows": reg_rows, "mgr_rows": mgr_rows, "fc_rows": fc_rows},
     }
 
     env = Environment(loader=FileSystemLoader(TEMPLATE_DIR))

@@ -1,11 +1,6 @@
-"""
-Step 2: Task 2 - March 2026 Sales Forecasting (Zero-Leakage Backtest)
-Compares Seasonal Naive, Drift-Adjusted Naive, and Panel Ridge Regression
-across all Business Unit x Product Tier-1 series using MAE and WAPE.
-"""
+"""Task 2: No-target-leakage March 2026 sales forecasting across BU x Tier-1 series."""
 
-import json
-from pathlib import Path
+from __future__ import annotations
 
 import numpy as np
 import pandas as pd
@@ -15,95 +10,113 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from config import CONFIG
-from data_prep import load_and_clean
 
 
 def _calendar_trading_days(year: int, month: int) -> int:
-    """Compute ex-ante weekday count (Mon-Fri) for a given calendar month."""
-    start = np.datetime64(f"{year}-{month:02d}-01")
-    end = np.datetime64(f"{year + 1}-01-01") if month == 12 else np.datetime64(f"{year}-{month + 1:02d}-01")
+    """Return ex-ante Mon-Fri weekday count for a calendar month (no hold-out peeking)."""
+    start = f"{year:04d}-{month:02d}-01"
+    end = f"{year + 1:04d}-01-01" if month == 12 else f"{year:04d}-{month + 1:02d}-01"
     return int(np.busday_count(start, end))
 
 
 def _evaluate(pred: pd.Series, actual: pd.Series) -> dict:
-    """Compute MAE (€) and aggregate WAPE (%) overall, by Business Unit, and by Tier-1."""
-    if not np.isfinite(pred).all():
-        raise ValueError("Forecast contains non-finite values (NaN or inf).")
-    err = (pred - actual).abs()
-    wape_bu = (err.groupby(level=0).sum() / actual.groupby(level=0).sum() * 100).round(2)
-    wape_t1 = (err.groupby(level=1).sum() / actual.groupby(level=1).sum() * 100).round(2)
+    """Compute MAE (EUR), WAPE (%), and signed aggregate bias (%)."""
+    abs_err = (pred - actual).abs()
+    act_sum = float(actual.sum())
+    wape = float(abs_err.sum() / act_sum * 100.0) if act_sum != 0 else 0.0
+    bias = float((pred.sum() - act_sum) / act_sum * 100.0) if act_sum != 0 else 0.0
     return {
-        "mae_eur": round(float(err.mean()), 2),
-        "wape_pct": round(float(err.sum() / actual.sum() * 100), 2),
+        "mae_eur": round(float(abs_err.mean()), 2),
+        "wape_pct": round(wape, 2),
+        "bias_pct": round(bias, 2),
         "pred_total_eur": round(float(pred.sum()), 2),
-        "wape_by_bu": wape_bu.to_dict(),
-        "wape_by_tier1": wape_t1.to_dict(),
     }
 
 
 def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Train strictly on data prior to the configured hold-out month and evaluate."""
+    """Train strictly on data prior to CONFIG.train_end_date and forecast hold-out month."""
     fc_year = CONFIG.forecast_year
     fc_month = CONFIG.forecast_month
     prior_year = fc_year - 1
+    cutoff = pd.Timestamp(CONFIG.train_end_date)
 
-    # 1. Compute active trading days per historical (year, month)
-    td = (
-        df.groupby(["year", "month"])["post_date"]
+    is_holdout_row = (df["year"] == fc_year) & (df["month"] == fc_month)
+    df_train_raw = df[~is_holdout_row].copy()
+    df_test_raw = df[is_holdout_row].copy()
+
+    if df_test_raw.empty:
+        raise ValueError(f"No hold-out rows found for {fc_year}-{fc_month:02d}.")
+    if (df_train_raw["post_date"] > cutoff).any():
+        raise ValueError(f"Training rows exceed configured cutoff {CONFIG.train_end_date}.")
+
+    # 1. Compute active ERP posting days strictly on training months
+    td_train = (
+        df_train_raw.groupby(["year", "month"])["post_date"]
         .nunique()
         .rename("trading_days")
         .reset_index()
     )
 
-    # 2. Aggregate to Business Unit x Tier-1 monthly series
-    g = (
-        df.groupby(["business_unit", "tier1", "year", "month"])["sales_eur"]
+    # 2. Aggregate training and hold-out over the full BU x Tier-1 grid
+    bus = sorted(df["business_unit"].unique().tolist())
+    tier1s = sorted(df["tier1"].unique().tolist())
+    full_grid = pd.MultiIndex.from_product([bus, tier1s], names=["business_unit", "tier1"])
+
+    train = (
+        df_train_raw.groupby(["business_unit", "tier1", "year", "month"])["sales_eur"]
         .sum()
         .reset_index()
-        .merge(td, on=["year", "month"], how="left")
+        .merge(td_train, on=["year", "month"], how="left")
     )
-    g["daily_rate"] = g["sales_eur"] / g["trading_days"]
-    g["series_id"] = g["business_unit"] + "|" + g["tier1"]
+    train["daily_rate"] = train["sales_eur"] / train["trading_days"]
+    train["series_id"] = train["business_unit"] + "|" + train["tier1"]
 
-    # Hold-out target driven by CONFIG
-    is_holdout = (g["year"] == fc_year) & (g["month"] == fc_month)
-    test = g[is_holdout].copy()
-    train = g[~is_holdout].copy()
-    if test.empty:
-        raise ValueError(f"No hold-out rows found for {fc_year}-{fc_month:02d}.")
+    act = (
+        df_test_raw.groupby(["business_unit", "tier1"])["sales_eur"]
+        .sum()
+        .reindex(full_grid, fill_value=0.0)
+    )
+    test = full_grid.to_frame(index=False)
+    test["year"] = fc_year
+    test["month"] = fc_month
+    test["series_id"] = test["business_unit"] + "|" + test["tier1"]
 
-    act = test.set_index(["business_unit", "tier1"])["sales_eur"]
     td_forecast = _calendar_trading_days(fc_year, fc_month)
 
     # Historical series mean fallback if a series is absent in prior-year target month
-    hist_mean = train.groupby(["business_unit", "tier1"])["sales_eur"].mean().reindex(act.index).fillna(0.0)
+    hist_mean = (
+        train.groupby(["business_unit", "tier1"])["sales_eur"]
+        .mean()
+        .reindex(full_grid)
+        .fillna(0.0)
+    )
 
     # Model 1: Seasonal Naive (same month prior year carried forward)
     m_prior = (
         train[(train["year"] == prior_year) & (train["month"] == fc_month)]
         .set_index(["business_unit", "tier1"])["sales_eur"]
-        .reindex(act.index)
+        .reindex(full_grid)
     )
     pred_naive = m_prior.fillna(hist_mean)
 
-    # Model 2: Drift-Adjusted Naive (scaled by YTD prior-month YoY growth; fallback to naive on 0/NaN base)
+    # Model 2: Drift-Adjusted Naive (scaled by YTD prior-month YoY growth)
     ytd_months = list(range(1, fc_month))
     jf_prior = (
         train[(train["year"] == prior_year) & (train["month"].isin(ytd_months))]
         .groupby(["business_unit", "tier1"])["sales_eur"]
         .sum()
-        .reindex(act.index)
+        .reindex(full_grid)
     )
     jf_curr = (
         train[(train["year"] == fc_year) & (train["month"].isin(ytd_months))]
         .groupby(["business_unit", "tier1"])["sales_eur"]
         .sum()
-        .reindex(act.index)
+        .reindex(full_grid)
     )
     valid_drift = jf_prior.notna() & (jf_prior > 0) & jf_curr.notna()
     pred_drift = pd.Series(
         np.where(valid_drift, pred_naive * (jf_curr / jf_prior), pred_naive),
-        index=act.index,
+        index=full_grid,
     )
 
     # Model 3: Panel Ridge Regression on log1p(daily_rate) with BU x Tier-1 fixed effects
@@ -118,28 +131,37 @@ def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     X_test["year_t"] = X_test["year"] - base_year
 
     ridge_pipe = make_pipeline(
-        ColumnTransformer([
-            ("cat", OneHotEncoder(handle_unknown="ignore"), ["series_id", "business_unit", "tier1", "month"]),
-            ("num", StandardScaler(), ["year_t"]),
-        ]),
-        Ridge(alpha=CONFIG.ridge_alpha, random_state=CONFIG.random_state),
+        ColumnTransformer(
+            [
+                (
+                    "cat",
+                    OneHotEncoder(handle_unknown="ignore"),
+                    ["series_id", "business_unit", "tier1", "month"],
+                ),
+                ("num", StandardScaler(), ["year_t"]),
+            ]
+        ),
+        Ridge(alpha=CONFIG.ridge_alpha),
     )
     ridge_pipe.fit(X_train, y_train)
     pred_daily_rate = np.expm1(ridge_pipe.predict(X_test))
-    pred_ridge = pd.Series(
-        pred_daily_rate * td_forecast,
-        index=test.set_index(["business_unit", "tier1"]).index,
-    ).reindex(act.index)
+    pred_ridge = pd.Series(pred_daily_rate * td_forecast, index=full_grid)
 
     # Combine predictions into a clean comparison table
-    results_df = pd.DataFrame({
-        "actual_eur": act,
-        "naive_eur": pred_naive,
-        "drift_eur": pred_drift,
-        "ridge_eur": pred_ridge,
-    }).reset_index()
+    results_df = pd.DataFrame(
+        {
+            "actual_eur": act,
+            "naive_eur": pred_naive,
+            "drift_eur": pred_drift,
+            "ridge_eur": pred_ridge,
+        }
+    ).reset_index()
     results_df["ridge_abs_err"] = (results_df["ridge_eur"] - results_df["actual_eur"]).abs()
-    results_df["ridge_pct_err"] = (results_df["ridge_eur"] - results_df["actual_eur"]) / results_df["actual_eur"] * 100
+    results_df["ridge_pct_err"] = np.where(
+        results_df["actual_eur"] != 0,
+        (results_df["ridge_eur"] - results_df["actual_eur"]) / results_df["actual_eur"] * 100.0,
+        np.nan,
+    )
 
     metrics = {
         "actual_total_eur": round(float(act.sum()), 2),
@@ -154,23 +176,13 @@ def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return results_df.round(2), metrics
 
 
-
-
-
-
-
 def _month_weekdays(year: int, month: int) -> int:
-    start = f"{int(year)}-{int(month):02d}-01"
-    end = (
-        f"{int(year)}-{int(month) + 1:02d}-01"
-        if month < 12
-        else f"{int(year) + 1}-01-01"
-    )
-    return int(np.busday_count(start, end))
+    """Return Mon-Fri weekday count for a given (year, month)."""
+    return _calendar_trading_days(int(year), int(month))
 
 
 def run_posthoc_diagnostics(df: pd.DataFrame) -> dict:
-    """Compute post-hoc bias bridge and indicative 3-origin rolling backtest."""
+    """Compute post-hoc bias bridge, hybrid share test, and 3-origin rolling backtest."""
     td = (
         df.groupby(["year", "month"])["post_date"]
         .nunique()
@@ -191,7 +203,7 @@ def run_posthoc_diagnostics(df: pd.DataFrame) -> dict:
     g["is_2026"] = (g["year"] == 2026).astype(float)
 
     train_mar26 = g[~((g["year"] == 2026) & (g["month"] == 3))].copy()
-    test_mar26 = g[(g["year"] == 2026) & (g["month"] == 3)].copy()
+    test_mar26 = g[(g["year"] == 2026) & (g["month"] == 3)].sort_values(["business_unit", "tier1"]).copy()
     act_mar26 = test_mar26["sales_eur"].values
 
     def _fit_ridge(
@@ -211,7 +223,7 @@ def run_posthoc_diagnostics(df: pd.DataFrame) -> dict:
                     ("num", StandardScaler(), num_cols),
                 ]
             ),
-            Ridge(alpha=0.1),
+            Ridge(alpha=CONFIG.ridge_alpha),
         )
         pipe.fit(tr[feat_cols], y_tr)
         factor = (
@@ -224,7 +236,7 @@ def run_posthoc_diagnostics(df: pd.DataFrame) -> dict:
 
     bridge = []
     for label, denom, smear, step26 in [
-        ("1. Pre-specified baseline (ERP days, no smearing)", "erp_days", False, False),
+        ("1. Baseline (ERP posting days, no smearing)", "erp_days", False, False),
         ("2. + Weekday training denominators (171 vs 176 days)", "weekdays", False, False),
         ("3. + Weekday denominators + Duan smearing", "weekdays", True, False),
         ("4. + Weekday denom + smearing + 2026 step indicator", "weekdays", True, True),
@@ -282,6 +294,7 @@ def run_posthoc_diagnostics(df: pd.DataFrame) -> dict:
         pred_wd = _fit_ridge(tr, te, "weekdays", False, False)
         pred_sm = _fit_ridge(tr, te, "erp_days", True, False)
         pred_cal = _fit_ridge(tr, te, "weekdays", True, False)
+        pred_hyb = pred_base * (pred_drift.sum() / pred_base.sum())
 
         def _m(p: np.ndarray) -> tuple[float, float]:
             w = round(float(np.abs(p - act_v).sum() / act_v.sum() * 100), 2)
@@ -293,6 +306,7 @@ def run_posthoc_diagnostics(df: pd.DataFrame) -> dict:
         ww, wb = _m(pred_wd)
         sw, sb = _m(pred_sm)
         cw, cb = _m(pred_cal)
+        hw, hb = _m(pred_hyb)
 
         rolling.append(
             {
@@ -307,6 +321,8 @@ def run_posthoc_diagnostics(df: pd.DataFrame) -> dict:
                 "smear_only_bias": sb,
                 "cal_wape": cw,
                 "cal_bias": cb,
+                "hybrid_wape": hw,
+                "hybrid_bias": hb,
             }
         )
         if label == "Feb 2026":
@@ -322,18 +338,3 @@ def run_posthoc_diagnostics(df: pd.DataFrame) -> dict:
         "rolling_origins": rolling,
         "feb2026_isolation": feb26_isolation,
     }
-
-
-if __name__ == "__main__":
-    out_dir = Path(__file__).resolve().parent.parent / "outputs" / "tables"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    df = load_and_clean()
-    res_df, metrics = run_march_2026_forecast(df)
-    res_df.to_csv(out_dir / "task2_march2026_forecasts.csv", index=False)
-    with open(out_dir / "task2_metrics.json", "w") as f:
-        json.dump(metrics, f, indent=2)
-
-    print("=== TASK 2 FORECAST EVALUATION (MARCH 2026) ===")
-    for name, m in metrics["models"].items():
-        print(f"{name:30s} | MAE: €{m['mae_eur']:9,.2f} | WAPE: {m['wape_pct']:5.2f}%")

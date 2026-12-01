@@ -51,42 +51,42 @@
 % =========================================================================
 \section*{Section A: Methodology, Forecasting \& Evaluation}
 
-\textbf{Executive Summary:} I built a reproducible Python pipeline (\texttt{main.py}) and an offline interactive HTML dashboard (\texttt{outputs/Distag\_Sales\_Dashboard.html}) covering 196,917 Distag QCS ERP lines across January--March of each of 2024, 2025, and 2026 (\texteuro 30.33M net sales). On the pre-specified March 2026 hold-out across all 18 Business Unit $\times$ Tier-1 series, Panel Ridge achieved 16.19\% WAPE (\texteuro 36,402 MAE), beating Drift-Adjusted Naive (20.72\%) and Seasonal Naive (20.98\%) at the series level, though baseline Ridge undershot the group total by $-$11.95\% whereas Drift Naive tracked the aggregate within $-$0.01\%. An indicative three-origin rolling backtest indicates that base Panel Ridge beats Drift on WAPE at every origin, while Drift keeps absolute aggregate bias below 2.1\% at every origin; post-hoc calibration (weekday denominators and Duan's smearing) closes March 2026 bias to $-$0.38\% but overshoots February 2026 (+14.54\%), making calibration mixed on short history. I provisionally recommend Drift Naive for top-line sales totals and base Panel Ridge for division-level planning, deferring calibration until longer multi-year history is validated in Phase 1 of the KTP.
+\textbf{Executive Summary:} I built a reproducible Python pipeline (\texttt{main.py}) and an offline interactive HTML dashboard (\texttt{outputs/Distag\_Sales\_Dashboard.html}) covering 196,917 Distag QCS ERP lines across January--March of each of 2024, 2025, and 2026 (\texteuro 30.33M net sales). On the March 2026 hold-out across all 18 Business Unit $\times$ Tier-1 series, Panel Ridge achieved 16.19\% pooled WAPE (\texteuro 36,402 MAE), beating Drift-Adjusted Naive (20.72\%) and Seasonal Naive (20.98\%), though baseline Ridge undershot the group total by $-$11.95\% whereas Drift Naive tracked the aggregate within $-$0.01\%. An indicative three-origin rolling backtest indicates that base Panel Ridge beats Drift on pooled WAPE at every origin, while Drift keeps absolute aggregate bias below 2.1\% at every origin; post-hoc calibration (weekday denominators and Duan's smearing) closes March 2026 bias to $-$0.38\% (13.83\% WAPE) but overshoots February 2026 (+14.54\%), making calibration mixed on short history. I provisionally recommend Drift Naive for top-line sales totals and base Panel Ridge for relative division allocation, deferring calibration until longer multi-year history is validated in Phase 1 of the KTP.
 
 \subsection*{A.1 Data Preprocessing, Audit \& Dashboard Scope}
 Raw ERP headers contain irregular spacing and embedded newlines (e.g., \texttt{Customer: \textbackslash nRegion}); \texttt{src/data\_prep.py} normalises headers and validates them by name against \texttt{CONFIG.column\_map}. Text columns are stripped without coercing nulls to strings, \texttt{Tullow(DEF)} is standardised to \texttt{Tullow}, and non-rep accounts (\texttt{Inter}, \texttt{Office}) are tagged via \texttt{manager\_type}, yielding 0 null cells across 1,406 customers, 18 sales managers, and 6 Tier-1 divisions.
 
-Accounting hygiene flagged 2,190 credit notes ($-$\texteuro 282,142; 0.92\% of gross positive sales), 673 zero-value lines, and 6,732 exact duplicate rows (\texteuro 1,051,225). Flagged rows are retained so totals reconcile to raw ERP inputs (\texteuro 30,327,632.95), enforced automatically in \texttt{main.py}. Retaining duplicates assumes valid split dispatches---an operational assumption to confirm with Distag finance; dropping all 6,732 duplicates shifts YoY growth by at most 0.5 pp (+6.9\% in 2025, +17.3\% in 2026). Headline commercial findings (Q1 2026 group sales of \texteuro 11.44M, +17.6\% YoY; Ipswich at $-$0.9\%; 113 of 1,143 active accounts generating $\ge$80\% of revenue) and full tables for all 18 sales managers live in \texttt{outputs/Distag\_Sales\_Dashboard.html} and \texttt{outputs/tables/*.csv}.
+Accounting hygiene flagged 2,190 credit notes ($-$\texteuro 282,142; 0.92\% of gross positive sales), 673 zero-value lines, and 6,732 exact duplicate rows (\texteuro 1,051,225). Flagged rows are retained so totals reconcile independently to raw Excel inputs (\texteuro 30,327,632.95), enforced in \texttt{main.py}. Retaining duplicates assumes valid split dispatches---an assumption to confirm with Distag finance; retained YoY growth is +6.4\% in 2025 (\texteuro 9.15M $\rightarrow$ \texteuro 9.74M) and +17.6\% in 2026 (\texteuro 11.44M), whereas dropping all 6,732 duplicates yields +6.8\% and +17.5\% (a shift of at most 0.41 pp). Headline commercial outputs (Ipswich at $-$0.9\%; 113 of 1,143 active accounts generating $\ge$80\% of Q1 2026 revenue) and full YoY tables for all BUs, regions, and 18 sales managers are presented in \texttt{outputs/Distag\_Sales\_Dashboard.html} and \texttt{outputs/tables/*.csv}.
 
-\subsection*{A.2 Model Specification \& Rationale}
+\subsection*{A.2 Model Specification \& Leakage Controls}
 Each of the 18 BU $\times$ Tier-1 series has only 8 historical Jan--Mar observations (2024, 2025, and Jan--Feb 2026), shaping three design choices in \texttt{src/task2\_forecast.py}:
 \begin{itemize}
-    \item \textbf{Target \& Trading-Day Normalisation:} Training revenue is divided by observed ERP posting days per month and transformed via $\log(1 + \text{daily\_rate})$ to stabilise variance across divisions ranging from \texteuro 40k to \texteuro 1M+ per month. March 2026 predictions are scaled by 22 ex-ante Mon--Fri weekdays (\texttt{np.busday\_count}) rather than observed hold-out ERP days.
+    \item \textbf{Target \& Trading-Day Normalisation:} Training revenue is divided by observed ERP posting days per training month and transformed via $\log(1 + \text{daily\_rate})$ to stabilise variance across divisions ranging from \texteuro 40k to \texteuro 1M+ per month. March 2026 predictions are scaled by 22 ex-ante Mon--Fri weekdays (\texttt{np.busday\_count}).
     \item \textbf{Model Structure:} All 18 series are pooled into an $L_2$-regularised linear model (Panel Ridge) using categorical fixed effects (\texttt{series\_id}, \texttt{business\_unit}, \texttt{tier1}, \texttt{month}) and a linear trend (\texttt{year\_t}). Autoregressive lags, ETS, and gradient-boosted trees were not pursued given 8 non-contiguous observations per series.
-    \item \textbf{Leakage Controls:} Training uses only dates $\le$ 2026-02-28. A behavioural Pytest check multiplies March 2026 actuals by $10\times$ and confirms predictions remain unchanged (no leakage was detected by the tests). Regularisation was fixed at $\alpha = 0.1$ prior to evaluation rather than tuned on March 2026.
+    \item \textbf{Leakage Controls:} There is no target leakage in the code path: training rows strictly precede \texttt{CONFIG.train\_end\_date} (2026-02-28) and posting-day counts exclude hold-out dates, verified by a Pytest check that scales March 2026 sales by $10\times$ and shifts hold-out dates without altering predictions. Model design choices were informed by exploratory Q1 diagnostics rather than blind to the hold-out, and $\alpha = 0.1$ was fixed without hold-out tuning.
 \end{itemize}
 
 \subsection*{A.3 March 2026 Hold-Out, Post-Hoc Bias Bridge \& Indicative Rolling Backtest}
-Models are evaluated against actual March 2026 sales (\texteuro 4,046,856.81) using MAE (\texteuro), aggregate WAPE ($\sum |y_i - \hat{y}_i| / \sum y_i$), signed bias ($(\sum \hat{y}_i - \sum y_i) / \sum y_i$), and single-month cell absolute percentage error (APE).
+Models are evaluated against actual March 2026 sales (\texteuro 4,046,856.81) using MAE (\texteuro), pooled WAPE ($\sum |y_i - \hat{y}_i| / \sum y_i$, chosen over MAPE to prevent small cells dominating), signed bias ($(\sum \hat{y}_i - \sum y_i) / \sum y_i$), and single-month cell absolute percentage error (APE).
 
 \begin{table}[H]
 \centering
 \small
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
-\textbf{Pre-Specified Model (March 2026 Hold-Out)} & \textbf{MAE (\texteuro)} & \textbf{Overall WAPE} & \textbf{Pred.\ Total (\texteuro)} & \textbf{Signed Bias} \\
+\textbf{March 2026 Hold-Out Model} & \textbf{MAE (\texteuro)} & \textbf{Pooled WAPE} & \textbf{Pred.\ Total (\texteuro)} & \textbf{Signed Bias} \\
 \midrule
 Seasonal Naive (Mar 2025) & 47,174.00 & 20.98\% & 3,405,142.16 & $-$15.86\% \\
 Drift-Adjusted Naive & 46,592.67 & 20.72\% & 4,046,336.24 & $-$0.01\% \\
 \textbf{Panel Ridge (Log Daily Rate, $\alpha=0.1$)} & \textbf{36,401.51} & \textbf{16.19\%} & \textbf{3,563,162.78} & \textbf{$-$11.95\%} \\
 \bottomrule
 \end{tabular}
-\caption{Pre-specified March 2026 hold-out evaluation across all 18 BU $\times$ Tier-1 series (\texttt{outputs/tables/task2\_metrics.json}).}
+\caption{March 2026 hold-out evaluation across all 18 BU $\times$ Tier-1 series (\texttt{outputs/tables/task2\_metrics.json}).}
 \end{table}
 
-\textbf{Series vs.\ Aggregate Trade-Off:} Across product divisions, Panel Ridge cuts WAPE on volatile lines such as Belts (21.14\% vs.\ Drift's 44.64\%) and PowerDrive (8.83\% vs.\ Drift's 39.75\%), though individual cell APEs (exported in \texttt{task2\_march2026\_forecasts.csv} and Dashboard Tab 3) span 0.5\% (Ipswich Hydraulics) to 89.3\% (Tullow Belts, where sales surged to \texteuro 128.6k in Feb 2026 before dropping to \texteuro 52.0k in March---a spike that also inflated Drift's Belts forecast to \texteuro 112.1k). Conversely, Drift Naive tracks the group total within $-$0.01\% because scaling March 2025 by Jan--Feb YoY ratios captures Q1 2026's acceleration, whereas baseline Ridge undershoots by $-$11.95\% ($-$\texteuro 483.7k).
+\textbf{Series vs.\ Aggregate Trade-Off:} Panel Ridge outperforms Drift-Adjusted Naive on 12 of 18 cells and cuts pooled WAPE on volatile lines such as Belts (21.14\% vs.\ Drift's 44.64\%) and PowerDrive (8.83\% vs.\ Drift's 39.75\%), though individual cell APEs (exported in \texttt{task2\_march2026\_forecasts.csv}) span 0.5\% (Ipswich Hydraulics) to 89.3\% (Tullow Belts, where sales surged to \texteuro 128.6k in Feb 2026 before dropping to \texteuro 52.0k in March---a spike that also inflated Drift's Belts forecast to \texteuro 112.1k; excluding Tullow Belts, pooled WAPE is 15.24\% for Ridge vs.\ 19.41\% for Drift). Conversely, Drift Naive tracks the group total within $-$0.01\% because scaling March 2025 by Jan--Feb YoY ratios captures Q1 2026's acceleration, whereas baseline Ridge undershoots by $-$11.95\% ($-$\texteuro 483.7k). Scaling baseline Ridge shares to the Drift group total yields 13.82\% WAPE and $-$0.01\% bias on March 2026 (15.28\% mean WAPE and 0.88\% mean $|\text{bias}|$ across the three rolling origins in \texttt{task2\_diagnostics.json}).
 
-\textbf{Post-Hoc Bias Bridge (Diagnostic Only):} Table 2 decomposes March 2026's $-$11.95\% undershoot sequentially (attribution shares depend on step order). Although ERP posting days exceed Mon--Fri weekdays by only 2.9\% across the 8 training months (176 vs.\ 171 days), the excess occurs in 2025--2026 (+1 to +2 weekend/batch days per month vs.\ $-$1, 0, 0 in 2024); replacing ERP days with weekdays raises 2025--2026 daily rates relative to 2024, steepening the extrapolated trend and closing 7.05 pp of bias. Duan's smearing ($\hat{\phi}=1.0476$, estimated strictly from training residuals) closes another 4.52 pp to $-$0.38\%. Adding a 2026 step indicator slightly worsens bias to $-$1.69\% (13.90\% WAPE), rejecting the hypothesis that a single linear trend missed a 2026 step jump.
+\textbf{Post-Hoc Bias Bridge (Diagnostic Only):} Table 2 decomposes March 2026's $-$11.95\% undershoot sequentially (attribution shares depend on step order). Although ERP posting days exceed Mon--Fri weekdays by only 2.9\% across the 8 training months (176 vs.\ 171 days), the excess occurs in 2025--2026 (+1 to +2 weekend/batch days per month vs.\ $-$1, 0, 0 in 2024); replacing ERP days with weekdays raises 2025--2026 daily rates relative to 2024, consistent with steepening the extrapolated trend and closing 7.05 pp of bias. Duan's smearing ($\hat{\phi}=1.0476$, estimated strictly from training residuals) closes another 4.52 pp to $-$0.38\%. Adding a 2026 step indicator slightly worsens bias to $-$1.69\% (13.90\% WAPE), rejecting the hypothesis that a single linear trend missed a 2026 step jump.
 
 \begin{table}[H]
 \centering
@@ -95,30 +95,30 @@ Drift-Adjusted Naive & 46,592.67 & 20.72\% & 4,046,336.24 & $-$0.01\% \\
 \toprule
 \textbf{Post-Hoc Diagnostic Step (Panel Ridge, $\alpha=0.1$; \texttt{task2\_diagnostics.json})} & \textbf{WAPE} & \textbf{Signed Bias} & \textbf{Step Change} \\
 \midrule
-1. Pre-specified baseline (ERP posting days, no smearing) & 16.19\% & $-$11.95\% & --- \\
+1. Baseline (ERP posting days, no smearing) & 16.19\% & $-$11.95\% & --- \\
 2. + Weekday training denominators (171 weekdays vs.\ 176 ERP days) & 14.09\% & $-$4.90\% & +7.05 pp \\
 3. + Weekday denominators + Duan's smearing ($\hat{\phi}=1.0476$) & 13.83\% & $-$0.38\% & +4.52 pp \\
 4. + Weekday denominators + smearing + 2026 step indicator & 13.90\% & $-$1.69\% & $-$1.31 pp \\
 \bottomrule
 \end{tabular}
-\caption{Sequential post-hoc bias bridge on March 2026 (letting $\alpha \rightarrow 0$ on baseline closed only 0.51 pp).}
+\caption{Sequential post-hoc bias bridge on March 2026 (letting $\alpha \rightarrow 0$ on baseline closed 0.51 pp, as $\alpha=0.1$ on 144 rows is near OLS).}
 \end{table}
 
-\textbf{Indicative Rolling-Origin Backtest:} Table 3 evaluates three overlapping rolling origins (descriptive means; only Mar 2025 and Feb 2026 are independent of the Mar 2026 diagnostic design). Base Panel Ridge outperforms Drift on WAPE at all three origins (by 4.7 pp in Mar 2025, 9.0 pp in Feb 2026, and 4.5 pp in Mar 2026), while Drift keeps absolute aggregate bias below 2.1\% at every origin (0.88\% mean absolute bias vs.\ 12.08\% for base Ridge and 7.72\% for calibrated Ridge). Calibration substantially reduces systematic March under-prediction in two of three origins (Mar 2025: 21.34\% $\rightarrow$ 10.74\% WAPE; Mar 2026: 16.19\% $\rightarrow$ 13.83\%), but overshoots in Feb 2026 (12.59\% $\rightarrow$ 20.02\% WAPE; +14.54\% bias), making it unreliable on short windows. Isolating February 2026 shows that weekday training denominators alone push bias from $-$3.68\% to +9.41\% (17.40\% WAPE) while Duan's smearing alone shifts bias to +0.91\% (13.94\% WAPE), consistent with weekday denominators steepening the extrapolated trend on a short 7-month window, which would explain the +14.54\% overshoot.
+\textbf{Indicative Rolling-Origin Backtest:} Table 3 evaluates three overlapping rolling origins (descriptive means; only Mar 2025 and Feb 2026 are independent of the Mar 2026 diagnostic design). Base Panel Ridge outperforms Drift on pooled WAPE at all three origins (by 4.7 pp in Mar 2025, 9.0 pp in Feb 2026, and 4.5 pp in Mar 2026), while Drift keeps absolute aggregate bias below 2.1\% at every origin (0.88\% mean $|\text{bias}|$ vs.\ 12.08\% for base Ridge and 7.72\% for calibrated Ridge). Calibration substantially reduces systematic March under-prediction in two of three origins (Mar 2025: 21.34\% $\rightarrow$ 10.74\% WAPE; Mar 2026: 16.19\% $\rightarrow$ 13.83\%), but overshoots in Feb 2026 (12.59\% $\rightarrow$ 20.02\% WAPE; +14.54\% bias). Isolating February 2026 shows that weekday training denominators alone push bias from $-$3.68\% to +9.41\% (17.07\% WAPE) while Duan's smearing alone shifts bias to +0.86\% (11.79\% WAPE), consistent with weekday denominators steepening the extrapolated trend on a short 7-month window, which would explain the +14.54\% overshoot.
 
 \begin{table}[H]
 \centering
 \small
+\setlength{\tabcolsep}{4.5pt}
 \begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-\setlength{\tabcolsep}{4.5pt}
 \textbf{Hold-Out Origin} & \textbf{Drift WAPE} & \textbf{Drift Bias} & \textbf{Base Ridge WAPE} & \textbf{Base Ridge Bias} & \textbf{Cal.\ Ridge WAPE} & \textbf{Cal.\ Ridge Bias} \\
 \midrule
-        Mar 2025 & 26.05\% & $-$0.58\% & 21.34\% & $-$20.61\% & 10.74\% & $-$8.24\% \\
-        Feb 2026 & 21.60\% & +2.04\% & 12.59\% & $-$3.68\% & 20.02\% & +14.54\% \\
-        Mar 2026 & 20.72\% & $-$0.01\% & 16.19\% & $-$11.95\% & 13.83\% & $-$0.38\% \\
-        \midrule
-        \textbf{Mean (WAPE / |Bias|)} & \textbf{22.79\%} & \textbf{0.88\%} & \textbf{16.71\%} & \textbf{12.08\%} & \textbf{14.86\%} & \textbf{7.72\%} \\
+Mar 2025 & 26.07\% & $-$2.03\% & 21.34\% & $-$20.61\% & 10.74\% & $-$8.24\% \\
+Feb 2026 & 21.58\% & +0.60\% & 12.59\% & $-$3.68\% & 20.02\% & +14.54\% \\
+Mar 2026 & 20.72\% & $-$0.01\% & 16.19\% & $-$11.95\% & 13.83\% & $-$0.38\% \\
+\midrule
+\textbf{Mean (WAPE / |Bias|)} & \textbf{22.79\%} & \textbf{0.88\%} & \textbf{16.71\%} & \textbf{12.08\%} & \textbf{14.86\%} & \textbf{7.72\%} \\
 \bottomrule
 \end{tabular}
 \caption{Indicative rolling-origin comparison (Cal.\ Ridge uses weekday training denominators and Duan's smearing).}
@@ -126,8 +126,8 @@ Drift-Adjusted Naive & 46,592.67 & 20.72\% & 4,046,336.24 & $-$0.01\% \\
 
 \subsection*{A.4 Limitations, Commercial Caveats \& Phase 1 KTP Roadmap}
 \begin{itemize}
-    \item \textbf{Forecasting Limitations:} Short Q1-only windows leave only 1--2 prior March observations per series to estimate the March seasonal effect (contributing to base Ridge's March under-prediction: $-$20.6\% in Mar 2025 and $-$12.0\% in Mar 2026, against $-$3.7\% in Feb 2026). Using Mon--Fri weekdays also omits regional holidays---notably \textbf{17 March (St Patrick's Day)} in Ireland affecting Tullow---and the ERP extract lacks prices, promotions, and open-order backlogs.
-    \item \textbf{Commercial Caveats (Dashboard Task 3):} Retained customers drove most net growth (Ipswich's overall YoY change was $-$\texteuro 28.3k despite a $-$\texteuro 220.2k churn-vs-new delta, implying $\sim$+\texteuro 192k from retained accounts). Single-quarter absence may reflect lumpy ordering rather than true churn (a 6-month inactivity check is warranted), customers can span multiple BUs, and credit notes (0.92\% of gross positive sales) require reason-code audits to separate returns from pricing adjustments.
+    \item \textbf{Forecasting Limitations:} Short Q1-only windows leave only 1--2 prior March observations per series to estimate the March seasonal effect (contributing to base Ridge's March under-prediction: $-$20.6\% in Mar 2025 and $-$12.0\% in Mar 2026, against $-$3.7\% in Feb 2026), and produce point forecasts without prediction intervals. Using Mon--Fri weekdays also omits regional holidays---notably \textbf{Good Friday (29 March 2024}, which recorded only 13 adjustment lines totalling $-$\texteuro 257.93) and \textbf{17 March (St Patrick's Day)} in Ireland affecting Tullow---while the ERP extract lacks unit prices, promotions, and open-order backlogs.
+    \item \textbf{Commercial Caveats (Dashboard Task 3):} Retained customers drove most net growth (Ipswich's overall YoY change was $-$\texteuro 28.3k despite a $-$\texteuro 220.2k churn-vs-new delta, implying $\sim$+\texteuro 192k from retained accounts). Single-quarter absence may reflect lumpy ordering rather than true churn (a 6-month inactivity check is warranted), churn is computed per BU so multi-BU customers can appear in both groups, and credit notes (0.92\% of gross positive sales) require reason-code audits to separate returns from pricing adjustments.
     \item \textbf{Phase 1 KTP Roadmap:} (1) Automate SQL/ERP ingestion with schema and reconciliation gates; (2) expand to 24+ months of history with UK/ROI holiday calendars and rolling-origin validation before adopting weekday/smearing calibration; (3) deploy a 6-month inactivity monitor for the top 113 Pareto accounts; (4) add quantile forecasts for safety-stock planning.
 \end{itemize}
 
@@ -137,7 +137,7 @@ Drift-Adjusted Naive & 46,592.67 & 20.72\% & 4,046,336.24 & $-$0.01\% \\
 \newpage
 \section*{Section C: Declaration of AI Usage}
 
-\textbf{Statement of Use:} I designed and wrote the core data pipeline, ERP audit rules, zero-leakage forecasting setup, Panel Ridge model, behavioural tests, and commercial analysis. I used Google Gemini for targeted syntax debugging, Plotly/LaTeX boilerplate formatting, and diagnostic script snippets, and used Perplexity for independent critical reviews of my report drafts. The post-hoc bias bridge and 3-origin rolling backtest were suggested during Perplexity's review and were implemented, executed, and verified by me in \texttt{src/task2\_forecast.py} and \texttt{outputs/tables/task2\_diagnostics.json}.
+\textbf{Statement of Use:} I designed and wrote the core data pipeline, ERP audit rules, forecasting setup, Panel Ridge model, behavioural tests, and commercial analysis. I used Google Gemini for targeted syntax debugging, Plotly/LaTeX boilerplate formatting, and diagnostic script snippets, and used Perplexity for independent critical reviews of my report drafts and code structure. The post-hoc bias bridge and 3-origin rolling backtest were suggested during Perplexity's review and were implemented, executed, and verified by me in \texttt{src/task2\_forecast.py} and \texttt{outputs/tables/task2\_diagnostics.json}.
 
 \subsection*{1. Data Pipeline \& Auditing}
 \begin{itemize}
@@ -147,7 +147,7 @@ Drift-Adjusted Naive & 46,592.67 & 20.72\% & 4,046,336.24 & $-$0.01\% \\
         \item \textit{``How can I strip whitespace across object columns in pandas without coercing missing values into literal 'nan' strings?''}
         \item \textit{``Check my duplicate-row sensitivity script to verify the YoY percentage-point shift between retained and deduplicated ERP totals.''}
     \end{itemize}
-    \item \textbf{Review \& Modification:} When summarising the duplicate sensitivity check, the draft output phrased the YoY shift as ``less than 0.5 pp.'' Comparing against my actual script output showed Q1 2025 shifted by +0.48 pp (6.4\% $\rightarrow$ 6.9\%, or 0.5 pp rounded). I changed the wording to ``at most 0.5 pp'' and noted duplicate retention as an assumption to confirm with Distag.
+    \item \textbf{Review \& Modification:} When summarising the duplicate sensitivity check, the draft output phrased the YoY shift as ``less than 0.5 pp.'' Checking my actual script output showed Q1 2025 shifted by +0.41 pp (+6.41\% $\rightarrow$ +6.82\%). I changed the text to report the exact figures (+6.4\% vs.\ +6.8\%, at most 0.41 pp) and noted duplicate retention as an assumption to confirm with Distag.
 \end{itemize}
 
 \subsection*{2. Coding, Forecasting \& Testing}
@@ -158,18 +158,18 @@ Drift-Adjusted Naive & 46,592.67 & 20.72\% & 4,046,336.24 & $-$0.01\% \\
         \item \textit{``still not fixed''} (follow-up prompt to Google Gemini with a screenshot after an initial CSS Grid fix failed to stop the first offline Plotly chart from overflowing its card).
         \item \textit{``Write a behavioural pytest assertion verifying that March 2026 forecast predictions do not change if hold-out target values are scaled by 10x.''}
     \end{itemize}
-    \item \textbf{Review \& Modification:} An early draft of \texttt{src/task2\_forecast.py} scaled March 2026 predictions using observed hold-out ERP trading days, introducing ex-post leakage. I caught this during code review and replaced it with ex-ante calendar weekdays via \texttt{np.busday\_count}. I also corrected the Pareto 80\% cutoff in \texttt{src/task3\_insights.py} from \texttt{<= 80.0} to the strict \texttt{(cum\_share < 80.0).sum() + 1} boundary (113 accounts) and verified the result against \texttt{task3\_pareto\_2026.csv}.
+    \item \textbf{Review \& Modification:} An early draft of \texttt{src/task2\_forecast.py} scaled March 2026 predictions using observed hold-out ERP trading days, introducing ex-post leakage. I replaced this with ex-ante calendar weekdays via \texttt{np.busday\_count}, enforced \texttt{CONFIG.train\_end\_date} filtering, and expanded the Pytest check to perturb hold-out dates as well as sales. I also corrected the Pareto 80\% cutoff in \texttt{src/task3\_insights.py} from \texttt{<= 80.0} to the strict \texttt{(cum\_share < 80.0).sum() + 1} boundary (113 accounts) and verified the result against \texttt{task3\_pareto\_2026.csv}.
 \end{itemize}
 
 \subsection*{3. Reporting \& Critical Evaluation}
 \begin{itemize}
-    \item \textbf{How AI Was Used:} Used Perplexity for independent critical reviews of my report drafts (covering the 3-page limit, Section A/C structure, float layout, and recommendation logic), and Google Gemini for LaTeX \texttt{booktabs} table formatting and compilation fixes.
+    \item \textbf{How AI Was Used:} Used Perplexity for independent critical reviews of my report drafts and repository consistency (covering the 3-page limit, Section A/C structure, float layout, and code-to-report alignment), and Google Gemini for LaTeX \texttt{booktabs} table formatting and compilation fixes.
     \item \textbf{Representative Prompts:}
     \begin{itemize}
         \item \textit{``critique my report: give me feedback on how to improve...''} (sent to Perplexity alongside the draft LaTeX report).
         \item \textit{``Format the evaluation tables in LaTeX booktabs and update Section A with the post-hoc bias bridge numbers.''} (sent to Google Gemini).
     \end{itemize}
-    \item \textbf{Review \& Modification:} Perplexity's first review hypothesised that $L_2$ trend shrinkage was the likely primary cause of Panel Ridge's $-$11.95\% undershoot. When I tested this locally by letting $\alpha \rightarrow 0$, bias closed by only 0.51 pp---refuting the shrinkage hypothesis. Following Perplexity's follow-up suggestion, I implemented the weekday-denominator check, Duan's smearing, and the 3-origin rolling backtest in \texttt{src/task2\_forecast.py}, finding that weekday denominators and smearing closed March 2026 bias to $-$0.38\% but overshot February 2026 (+14.54\%), and framed Section A around that balanced empirical finding.
+    \item \textbf{Review \& Modification:} Perplexity's first review hypothesised that $L_2$ trend shrinkage was the likely primary cause of Panel Ridge's $-$11.95\% undershoot. When I tested this locally by letting $\alpha \rightarrow 0$, bias closed by only 0.51 pp---refuting the shrinkage hypothesis. Following Perplexity's follow-up suggestions, I implemented the weekday-denominator check, Duan's smearing, and the 3-origin rolling backtest in \texttt{src/task2\_forecast.py}, finding that weekday denominators and smearing closed March 2026 bias to $-$0.38\% but overshot February 2026 (+14.54\%), and framed Section A around that balanced empirical finding.
 \end{itemize}
 
 \end{document}
