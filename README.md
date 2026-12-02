@@ -22,7 +22,7 @@ distag_ktp_assessment/
 
 ## Quickstart
 
-1. **Place the raw workbook** at `data/Distag KTP Candidate Assessment_EssexUni Final.xlsx`.
+1. **Create the local directory (`mkdir -p data`) and place the raw workbook** at `data/Distag KTP Candidate Assessment_EssexUni Final.xlsx`.
 2. **Create a virtual environment and install dependencies:**
 
 ```bash
