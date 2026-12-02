@@ -1,6 +1,6 @@
 {
-  "generated_at_utc": "2026-12-01T16:13:40.869885+00:00",
-  "input_file": "/Users/aadhirachavan/distag_ktp_assessment/data/Distag KTP Candidate Assessment_EssexUni Final.xlsx",
+  "generated_at_utc": "2026-12-02T15:18:26.837783+00:00",
+  "input_file": "Distag KTP Candidate Assessment_EssexUni Final.xlsx",
   "input_sha256_prefix": "1109b088fca56079",
   "config": {
     "train_end_date": "2026-02-28",

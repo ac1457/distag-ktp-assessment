@@ -142,7 +142,7 @@ def main() -> None:
     input_sha256 = hashlib.sha256(args.input.read_bytes()).hexdigest()[:16]
     manifest = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-        "input_file": str(args.input),
+        "input_file": Path(args.input).name,
         "input_sha256_prefix": input_sha256,
         "config": {
             "train_end_date": CONFIG.train_end_date,

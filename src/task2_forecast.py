@@ -60,6 +60,7 @@ def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     # 2. Aggregate training and hold-out over the full BU x Tier-1 grid
     bus = sorted(df["business_unit"].unique().tolist())
     tier1s = sorted(df["tier1"].unique().tolist())
+    # Grid contains only dimension keys and calendar dates (no target values)
     full_grid = pd.MultiIndex.from_product([bus, tier1s], names=["business_unit", "tier1"])
 
     train = (

@@ -63,4 +63,4 @@ open outputs/Distag_Sales_Dashboard.html
 
 ## Data Governance
 
-Raw ERP data (`data/`) and generated commercial outputs (`outputs/`) are excluded from version control via `.gitignore`.
+- **Data Governance:** Raw ERP workbooks in `data/` are excluded via `.gitignore`; generated artifacts in `outputs/` are committed as reproducibility evidence (marked `linguist-generated` in `.gitattributes`) and can be regenerated via `make run`.

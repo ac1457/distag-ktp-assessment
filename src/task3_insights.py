@@ -98,8 +98,8 @@ if __name__ == "__main__":
     summary, pareto_df, churn_df, returns_df = run_task3_insights(df)
 
     pareto_df.to_csv(out_dir / "task3_pareto_2026.csv", index=False)
-    churn_df.to_csv(out_dir / "task3_churn_by_bu.csv", index=False)
-    returns_df.to_csv(out_dir / "task3_returns_by_tier1.csv", index=False)
+    churn_df.to_csv(out_dir / "task3_churn_2025_to_2026.csv", index=False)
+    returns_df.to_csv(out_dir / "task3_returns_by_division.csv", index=False)
     with open(out_dir / "task3_summary.json", "w") as f:
         json.dump(summary, f, indent=2)
 
