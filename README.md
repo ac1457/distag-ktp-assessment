@@ -49,17 +49,15 @@ python main.py --input path/to/workbook.xlsx --output-dir outputs
 open outputs/Distag_Sales_Dashboard.html
 ```
 
-## Key Results Summary
-
-* **Data Audit (196,917 ERP rows, Q1 2024–2026):** Standardised business units (`Tullow(DEF)` → `Tullow`), flagged 2,190 credit notes and non-rep accounts (`Inter`, `Office`) without distorting accounting totals.
-* **Task 2 Forecasting (March 2026 Hold-Out, 18 BU × Tier-1 Series):**
-  * Seasonal Naive: `20.98% WAPE` (`€47,174 MAE`)
-  * Drift-Adjusted Naive: `20.72% WAPE` (`€46,593 MAE`)
-  * **Panel Ridge (Log Daily Rate, α=0.1):** **`16.19% WAPE`** (`€36,402 MAE` — 22.8% error reduction vs. baseline)
-* **Task 3 Commercial Diagnostics:**
-  * **Pareto Risk:** 113 accounts (9.9% of active Q1 2026 customers) generate 80% of revenue.
-  * **Ipswich Churn:** Highest headcount retention (83.4%), but lost `-€369.6k` in high-value churned accounts (`-€220.2k` net customer revenue drag).
-  * **Credit Notes:** Highest return rate in `4.P - PowerDrive` (1.42%); largest euro leakage in `1.T - Trailer Parts` (€139.7k).
-
+### Key Results Summary
+- **Data Audit (196,917 ERP rows, Q1 2024–2026):** Standardised business units (`Tullow(DEF)` → `Tullow`), flagged 2,190 credit notes and non-rep accounts (`Inter`, `Office`) without distorting accounting totals (€30.33M net sales).
+- **Task 2 Forecasting (March 2026 Hold-Out, 18 BU × Tier-1 Series):**
+  - **Seasonal Naive:** `20.98%` WAPE (`€47,174` MAE)
+  - **Drift-Adjusted Naive:** `20.72%` WAPE (`€46,593` MAE; `-0.01%` aggregate bias)
+  - **Panel Ridge (Log Daily Rate, α=0.1):** `16.19%` WAPE (`€36,402` MAE — 22.8% error reduction vs. baseline; `-11.95%` aggregate bias)
+  - **Provisional Hybrid (Drift-Total × Base-Ridge Shares):** `13.82%` WAPE on March 2026 (`11.84%` mean WAPE across 3 rolling origins) while matching Drift's `-0.01%` aggregate bias
+- **Task 3 Commercial Diagnostics:**
+  - **Pareto Risk:** `113` accounts (`10.0%` of paying / `9.9%` of active Q1 2026 customers) generate ≥80% of revenue.
+  - **Ipswich Churn:** Highest headcount retention (`83.4%`), but lost `-€369.6k` across 81 non-returning accounts (`-€220.2k` net churn-vs-new drag, offset by `+€191.9k` retained expansion).
+  - **Credit Notes:** Highest return rate in `4.P - PowerDrive` (`1.42%`); largest euro leakage in `1.T - Trailer Parts` (`€139.7k`).
 - **Data Governance:** Raw ERP workbooks (`data/`) and generated customer/manager artifacts (`outputs/`) are excluded via `.gitignore` to protect commercial confidentiality; `make run` reproduces all tables, JSON diagnostics, and the standalone offline dashboard locally.
-
