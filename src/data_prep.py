@@ -125,3 +125,44 @@ if __name__ == "__main__":
     print("Audit Report:", quality_report(df))
     print("\nOverall Yearly Summary:\n", yearly_summary(df))
     print("\nBusiness Unit Summary:\n", by_dimension(df, "business_unit"))
+
+
+def compute_dedup_sensitivity(df: pd.DataFrame) -> dict:
+    """Compare YoY Q1 growth with all ERP rows vs. exact duplicate rows removed."""
+    raw_cols = [
+        c for c in ("post_date", "tier1", "tier2", "tier3", "customer", "sales_manager", "region", "sales_eur", "business_unit")
+        if c in df.columns
+    ]
+    df_no_flagged = df[~df["is_exact_dup"]].copy() if "is_exact_dup" in df.columns else df.drop_duplicates(subset=raw_cols, keep=False)
+    df_keep_first = df.drop_duplicates(subset=raw_cols, keep="first").copy()
+
+    ys_full = df.groupby("year")["sales_eur"].sum()
+    ys_flag = df_no_flagged.groupby("year")["sales_eur"].sum()
+    ys_first = df_keep_first.groupby("year")["sales_eur"].sum()
+
+    def _yoy(s: pd.Series, y0: int, y1: int) -> float:
+        return float((s[y1] - s[y0]) / s[y0] * 100.0)
+
+    g25_full, g26_full = _yoy(ys_full, 2024, 2025), _yoy(ys_full, 2025, 2026)
+    g25_flag, g26_flag = _yoy(ys_flag, 2024, 2025), _yoy(ys_flag, 2025, 2026)
+    g25_first, g26_first = _yoy(ys_first, 2024, 2025), _yoy(ys_first, 2025, 2026)
+
+    return {
+        "rows_full": int(len(df)),
+        "flagged_duplicate_rows": int(len(df) - len(df_no_flagged)),
+        "redundant_copy_rows": int(len(df) - len(df_keep_first)),
+        "yoy_2025_full_pct": round(g25_full, 2),
+        "yoy_2026_full_pct": round(g26_full, 2),
+        "drop_all_flagged": {
+            "rows_remaining": int(len(df_no_flagged)),
+            "yoy_2025_pct": round(g25_flag, 2),
+            "yoy_2026_pct": round(g26_flag, 2),
+            "max_shift_pp": round(max(abs(g25_flag - g25_full), abs(g26_flag - g26_full)), 2),
+        },
+        "keep_first_copy": {
+            "rows_remaining": int(len(df_keep_first)),
+            "yoy_2025_pct": round(g25_first, 2),
+            "yoy_2026_pct": round(g26_first, 2),
+            "max_shift_pp": round(max(abs(g25_first - g25_full), abs(g26_first - g26_full)), 2),
+        },
+    }

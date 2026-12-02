@@ -164,6 +164,10 @@ def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         np.nan,
     )
 
+    _drift_sum = float(results_df["drift_eur"].sum())
+    _ridge_sum = float(results_df["ridge_eur"].sum())
+    results_df["hybrid_eur"] = results_df["ridge_eur"] * (_drift_sum / _ridge_sum if _ridge_sum != 0 else 1.0)
+
     metrics = {
         "actual_total_eur": round(float(act.sum()), 2),
         "trading_days_mar26": td_forecast,
@@ -174,7 +178,7 @@ def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
             "Panel Ridge (Log Daily Rate)": _evaluate(pred_ridge, act),
         },
     }
-    return results_df.round(2), metrics
+    return results_df.round(2), {**(metrics), "hybrid": _evaluate(results_df["actual_eur"], results_df["hybrid_eur"])}
 
 
 def _month_weekdays(year: int, month: int) -> int:

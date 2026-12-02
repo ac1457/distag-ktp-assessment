@@ -19,7 +19,13 @@ import pandas as pd  # noqa: E402
 
 from config import CONFIG  # noqa: E402
 from dashboard import build_dashboard  # noqa: E402
-from data_prep import by_dimension, load_and_clean, quality_report, yearly_summary  # noqa: E402
+from data_prep import (  # noqa: E402
+    by_dimension,
+    compute_dedup_sensitivity,
+    load_and_clean,
+    quality_report,
+    yearly_summary,
+)
 from task2_forecast import run_march_2026_forecast, run_posthoc_diagnostics  # noqa: E402
 from task3_insights import run_task3_insights  # noqa: E402
 
@@ -142,6 +148,7 @@ def main() -> None:
     input_sha256 = hashlib.sha256(args.input.read_bytes()).hexdigest()[:16]
     manifest = {
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "package_versions": {pkg: __import__("importlib.metadata").metadata.version(pkg) for pkg in ("pandas", "numpy", "scikit-learn", "plotly", "openpyxl")},
         "input_file": Path(args.input).name,
         "input_sha256_prefix": input_sha256,
         "config": {
@@ -160,7 +167,8 @@ def main() -> None:
         },
         "data_audit": audit,
     }
-    (args.output_dir / "run_manifest.json").write_text(
+    (args.output_dir / "task1_dedup_sensitivity.json").write_text(json.dumps(compute_dedup_sensitivity(df), indent=2) + "\n", encoding="utf-8")
+    (tables_dir / "run_manifest.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
     logger.info("Pipeline complete -> %s", dashboard_path)

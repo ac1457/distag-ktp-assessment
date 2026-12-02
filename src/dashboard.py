@@ -19,12 +19,6 @@ NAVY, BLUE, TEAL, ORANGE, RED, GREEN, SLATE = (
     "#1B365D", "#3B82F6", "#0D9488", "#D95F02", "#DC2626", "#16A34A", "#64748B"
 )
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
-def _fig_to_html(fig, include_js: bool = False) -> str:
-    return fig.to_html(
-        full_html=False,
-        include_plotlyjs=include_js,
-        config={"responsive": True, "displayModeBar": False},
-    )
 
 def _fig_html(fig: go.Figure, div_id: str, include_plotlyjs: bool = False) -> str:
     fig.update_layout(

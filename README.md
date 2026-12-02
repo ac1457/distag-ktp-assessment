@@ -61,6 +61,6 @@ open outputs/Distag_Sales_Dashboard.html
   * **Ipswich Churn:** Highest headcount retention (83.4%), but lost `-€369.6k` in high-value churned accounts (`-€220.2k` net customer revenue drag).
   * **Credit Notes:** Highest return rate in `4.P - PowerDrive` (1.42%); largest euro leakage in `1.T - Trailer Parts` (€139.7k).
 
-## Data Governance
+- **Data Governance:** Raw ERP workbooks (`data/`) and generated customer/manager artifacts (`outputs/`) are excluded via `.gitignore` to protect commercial confidentiality; `make run` reproduces all tables, JSON diagnostics, and the standalone offline dashboard locally.
 
-- **Data Governance:** Raw ERP workbooks in `data/` are excluded via `.gitignore`; generated artifacts in `outputs/` are committed as reproducibility evidence (marked `linguist-generated` in `.gitattributes`) and can be regenerated via `make run`.
+- **Data Governance:** Raw ERP workbooks (`data/`) and generated customer/manager artifacts (`outputs/`) are excluded via `.gitignore` to protect commercial confidentiality; `make run` reproduces all tables, JSON diagnostics, and the standalone offline dashboard locally.
