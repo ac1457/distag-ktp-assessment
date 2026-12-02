@@ -63,4 +63,3 @@ open outputs/Distag_Sales_Dashboard.html
 
 - **Data Governance:** Raw ERP workbooks (`data/`) and generated customer/manager artifacts (`outputs/`) are excluded via `.gitignore` to protect commercial confidentiality; `make run` reproduces all tables, JSON diagnostics, and the standalone offline dashboard locally.
 
-- **Data Governance:** Raw ERP workbooks (`data/`) and generated customer/manager artifacts (`outputs/`) are excluded via `.gitignore` to protect commercial confidentiality; `make run` reproduces all tables, JSON diagnostics, and the standalone offline dashboard locally.
