@@ -40,14 +40,12 @@ def run_march_2026_forecast(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     prior_year = fc_year - 1
     cutoff = pd.Timestamp(CONFIG.train_end_date)
 
-    is_holdout_row = (df["year"] == fc_year) & (df["month"] == fc_month)
-    df_train_raw = df[~is_holdout_row].copy()
-    df_test_raw = df[is_holdout_row].copy()
+    norm_dates = df["post_date"].dt.normalize()
+    df_train_raw = df[norm_dates <= cutoff].copy()
+    df_test_raw = df[norm_dates > cutoff].copy()
 
     if df_test_raw.empty:
-        raise ValueError(f"No hold-out rows found for {fc_year}-{fc_month:02d}.")
-    if (df_train_raw["post_date"] > cutoff).any():
-        raise ValueError(f"Training rows exceed configured cutoff {CONFIG.train_end_date}.")
+        raise ValueError(f"No hold-out rows found after cutoff {CONFIG.train_end_date}.")
 
     # 1. Compute active ERP posting days strictly on training months
     td_train = (

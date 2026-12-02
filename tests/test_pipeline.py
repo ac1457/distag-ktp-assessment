@@ -125,16 +125,18 @@ def test_evaluate_computes_exact_mae_and_wape() -> None:
 
 
 def test_forecast_zero_leakage_and_finite_predictions(sample_erp_df: pd.DataFrame) -> None:
-    """Perturbing March 2026 sales AND shifting hold-out dates must not alter predictions."""
+    """Perturbing hold-out sales AND changing hold-out date count must not alter predictions."""
     res_base, _ = run_march_2026_forecast(sample_erp_df)
 
+    cutoff = pd.Timestamp(CONFIG.train_end_date)
     perturbed = sample_erp_df.copy()
-    mask = (perturbed["year"] == CONFIG.forecast_year) & (perturbed["month"] == CONFIG.forecast_month)
+    mask = perturbed["post_date"] > cutoff
     perturbed.loc[mask, "sales_eur"] *= 10.0
-    perturbed.loc[mask, "post_date"] = perturbed.loc[mask, "post_date"] + pd.Timedelta(days=1)
+    keep_first_holdout = ~mask | (perturbed.index == perturbed[mask].index[0])
+    perturbed = perturbed[keep_first_holdout].reset_index(drop=True)
     res_perturbed, _ = run_march_2026_forecast(perturbed)
 
-    for col in ("naive_eur", "drift_eur", "ridge_eur"):
+    for col in ("naive_eur", "drift_eur", "ridge_eur", "hybrid_eur"):
         assert np.isfinite(res_base[col]).all()
         assert np.allclose(res_base[col].values, res_perturbed[col].values)
 
